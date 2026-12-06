@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>小蝌蚪的池塘</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<main aria-label="小蝌蚪成长互动池塘">
+ <div class="scene" id="scene" aria-busy="true">
+  <canvas id="pond" width="1920" height="1080" aria-label="左右草丛环绕的池塘，一只小蝌蚪在水中成长"></canvas>
+  <button id="grass" aria-label="点击右侧草丛，了解蝌蚪的家" title="蝌蚪生活在哪里？"></button>
+  <p id="loading" role="status">正在准备池塘…</p>
+ </div>
+ <footer><div class="hints"><p>向下滚动，跟随小蝌蚪成长</p><p>点击右侧草丛，了解它的家</p></div><div class="controls"><button id="back" aria-label="后退">↑ 后退</button><button id="forward" aria-label="前进">↓ 前进</button></div><span id="state" class="sr" aria-live="polite">蝌蚪1</span></footer>
+</main>
+<dialog id="info" aria-labelledby="info-title"><svg id="tracking" aria-hidden="true"><path id="tracking-line"/><circle id="tracking-ring"/></svg><div class="dialog-content"><button id="close" aria-label="关闭科普弹框">×</button><p class="eyebrow">池塘里的小知识</p><h1 id="info-title">蝌蚪生活在哪里？</h1><p>许多蟾蜍的蝌蚪生活在池塘、浅水区等淡水环境中。适宜的水质、水温，以及可供取食和躲藏的环境，对它们的生长很重要。不同物种的具体需求有所不同。请不要随意打捞、投喂或向水中丢弃垃圾。</p></div></dialog>
+<script src="app.js"></script>
+</body></html>
