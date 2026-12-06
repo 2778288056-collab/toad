@@ -1,0 +1,9 @@
+{
+  "name": "toad-pond",
+  "version": "1.0.0",
+  "private": true,
+  "description": "小蝌蚪的池塘 - 纯前端交互式科普网页",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

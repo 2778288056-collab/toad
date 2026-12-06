@@ -16,19 +16,28 @@ const clamp=n=>Math.max(0,Math.min(1,n));
 const plantBounds={},water=document.createElement('canvas'),waterMask=document.createElement('canvas');
 water.width=waterMask.width=1920;water.height=waterMask.height=1080;
 const waterCtx=water.getContext('2d');
+const DEFAULT_PLANT_BOUNDS={右边远处背景草:[1534,80,386,360],左草5:[46,102,467,463],左草4:[237,58,303,449],左草3:[4,231,481,490],左草2:[0,449,300,372],左草1:[0,382,428,698],右草6:[1244,0,382,452],右草5:[1406,140,377,443],右草4:[1390,213,464,426],右草3:[1664,263,256,414],右草2:[1439,275,481,588],右草1:[1461,405,459,675]};
+const WATER_FALLBACK_SPANS=[[304,811,1400],[320,395,1413],[336,384,1425],[352,373,1438],[368,362,1451],[384,351,1464],[400,341,1477],[416,329,1490],[432,318,1503],[448,307,1515],[464,295,1528],[480,284,1541],[496,273,1554],[512,262,1567],[528,250,1580],[544,239,1593],[560,228,1606],[576,216,1619],[592,205,1632],[608,194,1645],[624,182,1658],[640,171,1671],[656,160,1684],[672,148,1697],[688,137,1710],[704,125,1723],[720,113,1736],[736,103,1748],[752,91,1762],[768,79,1774],[784,68,1787],[800,57,1800],[816,45,1813],[832,34,1826],[848,22,1839],[864,11,1852],[880,0,1865],[896,0,1878],[912,0,1891],[928,0,1850],[944,0,1841],[960,0,1798],[976,0,1470],[992,0,1417],[1008,0,1382],[1024,0,1355],[1040,0,1333],[1056,0,1319],[1072,0,1307]];
 function prepareEffects(){
- const scratch=document.createElement('canvas');scratch.width=1920;scratch.height=1080;const c=scratch.getContext('2d',{willReadFrequently:true});
- for(const name of names.slice(1,14)){
-  if(name==='石头')continue;
-  c.clearRect(0,0,1920,1080);c.drawImage(images[name],0,0);const data=c.getImageData(0,0,1920,1080).data;
-  let left=1920,top=1080,right=0,bottom=0;
-  for(let y=0;y<1080;y++)for(let x=0;x<1920;x++)if(data[(y*1920+x)*4+3]>0){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y)}
-  plantBounds[name]=[left,top,right-left+1,bottom-top+1];
+ Object.assign(plantBounds,DEFAULT_PLANT_BOUNDS);
+ try{
+  const scratch=document.createElement('canvas');scratch.width=1920;scratch.height=1080;const c=scratch.getContext('2d',{willReadFrequently:true});
+  for(const name of names.slice(1,14)){
+   if(name==='石头')continue;
+   c.clearRect(0,0,1920,1080);c.drawImage(images[name],0,0);const data=c.getImageData(0,0,1920,1080).data;
+   let left=1920,top=1080,right=0,bottom=0;
+   for(let y=0;y<1080;y++)for(let x=0;x<1920;x++)if(data[(y*1920+x)*4+3]>0){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y)}
+   plantBounds[name]=[left,top,right-left+1,bottom-top+1];
+  }
+  c.clearRect(0,0,1920,1080);c.drawImage(images['背景'],0,0);const mask=c.getImageData(0,0,1920,1080);
+  // Select only the blue water pixels of the supplied background; banks stay still.
+  for(let i=0;i<mask.data.length;i+=4){const d=mask.data;d[i+3]=(d[i+2]>d[i]+15&&d[i+1]>d[i]+15&&d[i+3]>0)?255:0;d[i]=d[i+1]=d[i+2]=255;}
+  waterMask.getContext('2d').putImageData(mask,0,0);
+ }catch{
+  // Fallback when opened directly via file:// where canvas getImageData is blocked by origin policy.
+  const mCtx=waterMask.getContext('2d');mCtx.clearRect(0,0,1920,1080);mCtx.fillStyle='#fff';
+  for(const [y,left,right] of WATER_FALLBACK_SPANS)mCtx.fillRect(left,y,right-left+1,16);
  }
- c.clearRect(0,0,1920,1080);c.drawImage(images['背景'],0,0);const mask=c.getImageData(0,0,1920,1080);
- // Select only the blue water pixels of the supplied background; banks stay still.
- for(let i=0;i<mask.data.length;i+=4){const d=mask.data;d[i+3]=(d[i+2]>d[i]+15&&d[i+1]>d[i]+15&&d[i+3]>0)?255:0;d[i]=d[i+1]=d[i+2]=255;}
- waterMask.getContext('2d').putImageData(mask,0,0);
 }
 function drawWater(time){
  if(reduced.matches)return;

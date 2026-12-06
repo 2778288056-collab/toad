@@ -4,13 +4,17 @@
 
 ## 运行
 
-在本文件所在目录运行：
+方式一（直接打开）：双击 `index.html` 即可在浏览器中直接运行（`file://` 协议下自动使用预计算的植物边界与水域遮罩，无需启动服务器）。
+
+方式二（Node.js 本地服务，零依赖）：在本文件所在目录运行：
 
 ```powershell
-python -m http.server 8000
+node server.js
+# 或
+npm start
 ```
 
-浏览器打开 http://localhost:8000 。也可以直接打开 index.html。
+浏览器打开 http://localhost:8000 （可通过 `PORT` 环境变量修改端口）。
 
 ## 调整
 
