@@ -23,28 +23,6 @@ window.SCENE_ASSETS = [
     "version": "03e9e3f4c614"
   },
   {
-    "title": "湖面波1-2",
-    "file": "assets/images/第一幕/430等7项文件/430-1.png",
-    "bounds": [
-      18,
-      4,
-      1902,
-      1071
-    ],
-    "version": "700eef77c668"
-  },
-  {
-    "title": "湖面波1-3",
-    "file": "assets/images/第一幕/430等7项文件/430-2.png",
-    "bounds": [
-      0,
-      4,
-      1887,
-      1069
-    ],
-    "version": "5a3ec20aff91"
-  },
-  {
     "title": "草面1",
     "file": "assets/images/第一幕/430-5.png",
     "bounds": [

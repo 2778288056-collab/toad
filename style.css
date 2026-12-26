@@ -10,6 +10,8 @@
 #info h1{font-size:23px;margin:10px 0 16px}#info .dialog-content>p:last-child{font-size:14px;line-height:1.85}#info .eyebrow{margin-top:0}
 @media(max-width:700px){#info .dialog-content{left:16px;right:16px;top:auto;bottom:24px;width:auto;max-height:38dvh;padding:24px}#info h1{font-size:20px;margin:8px 0 12px}#info .dialog-content>p:last-child{font-size:13px;line-height:1.75}}
 
+/* 等比裁去原画上下约 5px 的透明留白，保持草丛与点击区域重合。 */
+#pond,#plant-hotspots{transform:scale(1.012);transform-origin:center}
 #plant-hotspots{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
 #plant-hotspots path{fill:transparent;stroke:none;pointer-events:fill}
 #plant-hotspots .plant-hotspot{cursor:pointer;outline:none}
