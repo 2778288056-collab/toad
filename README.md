@@ -38,7 +38,7 @@ app.js 顶部 CONFIG：
 - start / end：移动范围（1920×1080逻辑坐标）。
 - wheelSensitivity / touchSensitivity / buttonStep：滚轮、触屏和按钮灵敏度。
 - firstChange 控制第一幕形态切换，默认 35%。第二幕的 toadAt 默认为 73%。
-- smoothing 控制滚动平滑度，frameMs 控制蝌蚪帧间隔。
+- smoothing 控制滚动平滑度，frameMs 控制两幕摆尾节奏。第一幕为两组原画各生成 11 张中间帧。双击打开时，若浏览器限制像素读取，则改用原画混合。运行 node server.js 并访问 http://localhost:8000/ 可使用完整补帧。
 - windStrength / windSpeed 控制两幕草丛的摇摆幅度和速度。maxSwayPx 限制单侧最大位移，默认 12 个画布像素。贴边草丛额外向外预留摆幅和 2 像素余量，避免截边进入画面。
 - waterAmplitude 控制单侧位移，默认 24 像素。waterPeriodMs 控制完整往返周期，默认 6500 毫秒。
 
@@ -68,10 +68,10 @@ Node.js本地服务下曾验证初始单角色、水面和草丛渲染。直接�
 
 ## 第二幕 · 湖岸
 
-第一幕游到顶端后继续向下滚动，右侧的湖岸滑入。向上滚动按原路返回。按钮、方向键和触屏滑动共用同一进度。app.js 中 firstEnd 和 secondStart 划分两幕与转场区间，slideMs 默认 950 毫秒。
+第一幕游到顶端后继续向下滚动，右侧的湖岸滑入，蝌蚪沿弧线转身。向上滚动按原路返回。按钮、方向键和触屏滑动共用同一进度。app.js 中 firstEnd 和 secondStart 划分两幕与转场区间，slideMs 默认 1150 毫秒。
 
 第二幕左侧水波使用 425-6、425-8，右侧使用 425-10。三张图各自按正弦曲线左右移动，沿用第一幕的 waterAmplitude 和 waterPeriodMs。shore.js 中的 waves 控制各层相位与相对速度。
 
 第二幕使用 425-3.png 原云带，在低谷处衔接原图的镜像云坡，沿同一峰顶连续向左循环。shore.js 中 cloudPeriodMs 控制循环周期，默认 52 秒。启用减少动态效果时云层静止。草丛随风摇摆，仅第一幕提供点击科普。
 
-蝌蚪使用 28、29 两帧，沿曲线从左上水域游向右下岸边。第二幕没有中间形态，角色逐渐长大，在 toadAt 处切换为 30 号小蛤蟆，随后继续长大上岸。
+第二幕使用 assets/images/补帧/motion/swim.png 的 15 帧摆尾。越过 toadAt 后自动播放 assets/images/补帧/motion/leap.png 的 50 帧腾空变身，回滚可逆向播放。app.js 的 jumpMs 默认为 920 毫秒，shore.js 的 hopHeight 默认为 40 个画布像素。

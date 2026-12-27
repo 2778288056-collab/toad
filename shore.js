@@ -16,13 +16,21 @@ const shore = (() => {
                  23:865,25:900,26:1030,27:1060};
   // 原图左右截边的草丛，石头不参与风吹变换。
   const edges = {14:-1,16:1,21:1,25:1,26:1,27:1};
-  const blend = document.createElement('canvas');
-  blend.width = 1920;
-  blend.height = 1088;
-  const mix = blend.getContext('2d');
+  // 仅绘制各层含笔触的区域，减少两幕叠加时对透明画布的重复采样。
+  const bounds={
+    14:[0,68,1296,616],15:[905,126,386,159],16:[1024,0,896,357],
+    17:[951,0,278,371],18:[1022,101,440,266],19:[1066,390,232,316],
+    20:[1160,6,578,496],21:[1368,0,552,630],22:[1176,342,696,710],
+    23:[1364,688,346,210],24:[1449,779,205,139],25:[1180,54,740,953],
+    26:[1549,453,371,593],27:[1545,718,375,367]
+  };
+  const poses={
+    swim:{count:15,w:224,h:160},
+    leap:{count:50,w:352,h:240}
+  };
 
   async function load() {
-    const ids = [1,2,3,5,...waves.map(w=>w.id),12,...plantsAndRocks,28,29,30];
+    const ids = [1,2,3,5,...waves.map(w=>w.id),12,...plantsAndRocks];
     for (const id of ids) {
       const image = new Image();
       image.src = 'assets/images/第二幕/425-' + id + '.png';
@@ -34,6 +42,16 @@ const shore = (() => {
       layers.set(id, image);
     }
     prepareCloudStrip(layers.get(3));
+    for(const [name,sheet] of Object.entries(poses)){
+      const image=new Image();
+      image.src='assets/images/补帧/motion/'+name+'.png';
+      try{
+        await image.decode();
+      }catch{
+        throw new Error('动画图集加载失败：'+image.src);
+      }
+      sheet.image=image;
+    }
   }
 
   function prepareCloudStrip(image) {
@@ -85,20 +103,6 @@ const shore = (() => {
     }
   }
 
-  // 两帧在独立透明画布上按余弦权重混合，保持重合区域的不透明度。
-  function drawPair(ctx, id, time, still, period) {
-    const weight = still ? 0 : (1 - Math.cos(time * 2 * Math.PI / period + id)) / 2;
-    const [x,y,w,h] = [495,408,190,188];
-    mix.clearRect(x,y,w,h);
-    mix.globalAlpha = 1 - weight;
-    mix.drawImage(layers.get(id),x,y,w,h,x,y,w,h);
-    mix.globalCompositeOperation = 'lighter';
-    mix.globalAlpha = weight;
-    mix.drawImage(layers.get(id + 1),x,y,w,h,x,y,w,h);
-    mix.globalCompositeOperation = 'source-over';
-    ctx.drawImage(blend,x,y,w,h,x,y,w,h);
-  }
-
   function paint(ctx, time, still, config) {
     ctx.save();
     ctx.translate(0, -4); // 原图高 1088，居中裁掉上下各 4 像素。
@@ -117,30 +121,91 @@ const shore = (() => {
         const reach = Math.max(root, 1088-root);
         ctx.transform(...plantMatrix(root,reach,edges[id] || 0,wind,id<=16 ? .45 : 1));
       }
-      ctx.drawImage(layers.get(id), 0, 0);
+      const b=bounds[id];
+      ctx.drawImage(layers.get(id),...b,...b);
       ctx.restore();
     }
     ctx.restore();
   }
 
-  function actor(ctx, time, still, p, entry, config) {
-    const t = smooth(p);
-    const x = 205 + 950 * t - 310 * (1 - entry);
-    const y = 290 + 518 * t - 55 * (1 - entry) + 56 * Math.sin(Math.PI * t);
-    const toad = p >= config.toadAt;
-    const growth = smooth((p - .42) / (config.toadAt - .42));
-    const size = toad ? .66 + .34 * smooth((p - config.toadAt) / (1 - config.toadAt))
-                      : .77 + .23 * smooth(p / .42) + .45 * growth;
-    // 以可见躯干为锚点，保留原图的尾巴和投影。每帧只绘制一个角色。
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(size, size);
-    if (toad) ctx.drawImage(layers.get(30), -1156, -810);
-    else {
-      ctx.translate(-584,-465);
-      drawPair(ctx,28,time,still,config.frameMs*2);
+  const start={x:221,y:295};
+  const hopHeight=40; // 相对上岸路径的最大抬升量，单位为画布像素。
+  // 每张图集为五列。按相邻两格的距离分配权重，正播、倒播共用同一组姿势。
+  function pose(c,name,position,opacity=1){
+    const {image,count,w,h}=poses[name];
+    const frame=clamp(position)*(count-1);
+    const left=Math.floor(frame),amount=frame-left;
+    function cell(index,weight){
+      if(weight<=0)return;
+      c.globalAlpha=weight;
+      c.drawImage(image,index%5*w,Math.floor(index/5)*h,w,h,-w/2,-h/2,w,h);
     }
-    ctx.restore();
+    cell(left,(1-amount)*opacity);
+    cell(left+1,amount*opacity);
   }
-  return {load, paint, actor};
+
+  function drawSwimmer(c,size,opacity,tail=1){
+    if(opacity<=0)return;
+    c.save();
+    const sway=reduced.matches ? 0 : Math.sin(phase)*tail;
+    c.translate(1.7*sway,0);
+    c.rotate(.026*sway);
+    c.scale(size,size);
+    pose(c,'swim',swimWeight()*tail,opacity);
+    c.restore();
+  }
+
+  // 统一的 50 帧动作轴。第 8 格离水，第 23 格完成变身，第 38 格前脚触地（从 0 计）。
+  const launch=8,peak=23,contact=38;
+  const lastFrame=poses.leap.count-1;
+  function airborneFrame(p,config){
+    return lastFrame*clamp((p-config.toadAt)/(1-config.toadAt));
+  }
+  function isToad(p,config){
+    return airborneFrame(p,config)>=peak;
+  }
+  function actor(ctx,time,still,p,config){
+    const at=config.toadAt;
+    // 在起跳点前缓缓收住游速，尾巴回到图集的起始姿势。
+    const swim=Math.min(p,at);
+    const brake=clamp((swim-at+.10)/.10);
+    const t=smooth(swim+.10*brake*brake*(1-brake));
+    const x0=start.x+(1155-start.x)*t;
+    const y0=start.y+(808-start.y)*t+56*Math.sin(Math.PI*t);
+    if(p<at || (still && !isToad(p,config))){
+      const tail=1-smooth(brake);
+      const size=.77+.68*smooth(p/at);
+      drawActor(ctx,x0,y0,c=>drawSwimmer(c,size,1,tail));
+      return;
+    }
+
+    const k=still ? lastFrame : airborneFrame(p,config);
+    const travel=smooth((k-launch)/(contact-launch));
+    const x=x0+(1155-x0)*travel;
+    const up=smooth((k-launch)/(peak-launch));
+    const down=smooth((k-peak)/(contact-peak));
+    const y=y0-hopHeight*up+(808-y0+hopHeight)*down;
+    // 投影留在地面，随腾空变淡，落地后由原画的投影接替。
+    if(k>launch && k<contact){
+      const groundY=y0+56+(808+82-y0-56)*travel;
+      ctx.save();
+      ctx.translate(x-7,groundY);
+      ctx.scale(86+18*travel,15);
+      const shadow=ctx.createRadialGradient(0,0,0,0,0,1);
+      shadow.addColorStop(0,'rgba(48,37,22,.26)');
+      shadow.addColorStop(1,'rgba(48,37,22,0)');
+      ctx.globalAlpha=smooth((k-launch)/4)*smooth((contact-k)/4)*(1-.45*(up-down));
+      ctx.fillStyle=shadow;
+      ctx.fillRect(-1,-1,2,2);
+      ctx.restore();
+    }
+    drawActor(ctx,x,y,c=>{
+      const breath=still ? 0 : .009*Math.sin(time*.003)*smooth((k-43)/6);
+      c.translate(0,89);
+      c.scale(1-breath*.5,1+breath);
+      c.translate(0,-89);
+      pose(c,'leap',k/lastFrame);
+    });
+  }
+  return {load, paint, actor, start, drawSwimmer, isToad};
 })();
