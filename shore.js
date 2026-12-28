@@ -25,8 +25,12 @@ const shore = (() => {
     26:[1549,453,371,593],27:[1545,718,375,367]
   };
   const poses={
+    turn:{count:25,w:300,h:240},
     swim:{count:15,w:224,h:160},
-    leap:{count:50,w:352,h:240}
+    leap:{count:50,w:352,h:240},
+    'water-leap':{count:50,w:352,h:240},
+    'rock-hop':{count:40,w:288,h:240},
+    'side-hunt':{count:45,w:400,h:320}
   };
 
   async function load() {
@@ -144,6 +148,14 @@ const shore = (() => {
     cell(left+1,amount*opacity);
   }
 
+  function drawTurn(c,progress){
+    // 转身图集以 1.5 倍分辨率采样，旋转时保留纸张纹理。
+    c.save();
+    c.scale(2/3,2/3);
+    pose(c,'turn',progress);
+    c.restore();
+  }
+
   function drawSwimmer(c,size,opacity,tail=1){
     if(opacity<=0)return;
     c.save();
@@ -185,8 +197,8 @@ const shore = (() => {
     const up=smooth((k-launch)/(peak-launch));
     const down=smooth((k-peak)/(contact-peak));
     const y=y0-hopHeight*up+(808-y0+hopHeight)*down;
-    // 投影留在地面，随腾空变淡，落地后由原画的投影接替。
-    if(k>launch && k<contact){
+    // 投影留在地面，随腾空变淡，落地后停在脚底。
+    if(k>launch){
       const groundY=y0+56+(808+82-y0-56)*travel;
       ctx.save();
       ctx.translate(x-7,groundY);
@@ -194,18 +206,33 @@ const shore = (() => {
       const shadow=ctx.createRadialGradient(0,0,0,0,0,1);
       shadow.addColorStop(0,'rgba(48,37,22,.26)');
       shadow.addColorStop(1,'rgba(48,37,22,0)');
-      ctx.globalAlpha=smooth((k-launch)/4)*smooth((contact-k)/4)*(1-.45*(up-down));
+      ctx.globalAlpha=smooth((k-launch)/4)*(1-.45*(up-down));
       ctx.fillStyle=shadow;
       ctx.fillRect(-1,-1,2,2);
       ctx.restore();
     }
-    drawActor(ctx,x,y,c=>{
-      const breath=still ? 0 : .009*Math.sin(time*.003)*smooth((k-43)/6);
-      c.translate(0,89);
-      c.scale(1-breath*.5,1+breath);
-      c.translate(0,-89);
-      pose(c,'leap',k/lastFrame);
-    });
+    drawActor(ctx,x,y,c=>drawWaterToad(c,still?0:time,k));
   }
-  return {load, paint, actor, start, drawSwimmer, isToad};
+  // 第二幕用「水里蛤蟆」，原 leap 仍供第三幕到第四幕调用。
+  function drawWaterToad(c,time,k=lastFrame){
+    const breath=.009*Math.sin(time*.003)*smooth((k-43)/6);
+    c.translate(0,89);
+    c.scale(1-breath*.5,1+breath);
+    c.translate(0,-89);
+    pose(c,'water-leap',k/lastFrame);
+  }
+  function drawRockHop(c,t){
+    pose(c,'rock-hop',t);
+  }
+  function drawHunt(c,t){
+    pose(c,'side-hunt',t);
+  }
+  function drawLanded(c,time,opacity,k=lastFrame){
+    const breath=.009*Math.sin(time*.003)*smooth((k-43)/6);
+    c.translate(0,89);
+    c.scale(1-breath*.5,1+breath);
+    c.translate(0,-89);
+    pose(c,'leap',k/lastFrame,opacity);
+  }
+  return {load, paint, actor, start, drawTurn, drawSwimmer, drawRockHop, drawHunt, drawLanded, isToad};
 })();
