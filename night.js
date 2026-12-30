@@ -1,69 +1,205 @@
 'use strict';
 
 const night = (() => {
-  const background=document.createElement('canvas');
-  background.width=1920;
-  background.height=1088;
-  const poses=[];
-  // 原画中的脚底中心、主体宽度和裁切区域。第一帧保留纸张投影。
-  const bounds=[
-    [877,905,240,660,610,410,400],
-    [1181,887,318,1010,705,345,195],
-    [1261,904,302,1098,700,330,220],
-    [1298,890,296,1138,696,320,210],
-    [1364,742,221,1242,558,245,200],
-    [1381,676,173,1282,512,200,180],
-    [1411,593,144,1326,454,170,154],
-    [1441,534,102,1376,436,130,112]
-  ];
+  const W=1920,H=1080;
+  const bg=document.createElement('canvas');
+  bg.width=W;bg.height=H;
+  const mask=document.createElement('canvas');
+  mask.width=W;mask.height=H;
+  const m=mask.getContext('2d');
+  const layers=[];
+  const range=(t,a,b)=>smooth((t-a)/(b-a));
+  const mix=(a,b,t)=>a+(b-a)*t;
+  const startSize=1.17;
+  const atlases=['night-gait','night-pivot','night-stride'];
+
   async function load(){
-    const bg=background.getContext('2d');
-    bg.fillStyle='#131c32';
-    bg.fillRect(0,0,1920,1088);
-    for(let id=1;id<=16;id++){
+    // 428-9 至 16 包含旧角色。只合成环境，角色始终单独绘制。
+    for(let i=1;i<=8;i++){
       const image=new Image();
-      image.src='assets/images/第五幕/428-'+id+'.png';
-      try{await image.decode();}
-      catch{throw new Error('第五幕素材加载失败：428-'+id+'.png');}
-      if(id<=8){
-        bg.drawImage(image,0,0);
-        continue;
-      }
-      const [cx,feet,width,x,y,w,h]=bounds[id-9];
+      image.src='assets/images/第五幕/428-'+i+'.png';
+      try{await image.decode()}
+      catch{throw new Error('第五幕素材加载失败：428-'+i+'.png')}
       const tile=document.createElement('canvas');
-      tile.width=w;tile.height=h;
-      tile.getContext('2d').drawImage(image,-x,-y);
-      poses.push({tile,cx:cx-x,feet:feet-y,width});
+      tile.width=W;tile.height=[0,345,1080,548,1080,344,306,324,386][i];
+      tile.getContext('2d').drawImage(image,0,-4);
+      layers[i]=tile;
+    }
+    city(bg.getContext('2d'),1);
+  }
+  function city(c,p,pan=0){
+    c.fillStyle='#131c32';
+    c.fillRect(0,0,W,H);
+    for(let i=1;i<=8;i++){
+      if(i===2||i===4){
+        // 地面纹理与脚底保持相同的位移。弯道的远端靠近地平线，视差较小。
+        c.save();
+        c.transform(1,0,pan/620,1,-pan*281/620,0);
+        c.drawImage(layers[i],0,0);
+        if(pan>0){
+          // 横移时用同一张原画的左缘补齐画面，防止露出底色。
+          c.scale(-1,1);
+          c.drawImage(layers[i],0,0,740,H,-1,0,740,H);
+        }
+        c.restore();
+      }else if(i===5){
+        c.save();
+        const rise=range(p,.17,.74);
+        c.beginPath();c.rect(0,0,W,342);c.clip();
+        c.drawImage(layers[i],0,165*(1-rise));
+        c.restore();
+      }else c.drawImage(layers[i],0,0);
     }
   }
 
-  // 转身、侧向移动、背向交替迈步。位置和大小沿原稿锚点插值。
-  const stops=[0,.21,.29,.36,.56,.70,.86,1];
-  const steps=[0,1,2,3,4,5,4,6,4,5,4,6,7];
-  function walk(c,p,still){
-    const i=stops.findIndex(end=>end>=p && end>0);
-    const f=(p-stops[i-1])/(stops[i]-stops[i-1]);
-    const t=still?f:.55*f+.45*smooth(f);
-    const lerp=k=>bounds[i-1][k]*(1-t)+bounds[i][k]*t;
-    const step=p<.36 ? (p<.055?0:p<.24?1:p<.31?2:3)
-      : Math.round(3+9*(p-.36)/.64);
-    const pose=poses[steps[step]];
-    const scale=lerp(2)/pose.width;
-    const stride=clamp((p-.36)/.64)*9;
-    const lift=still?0:Math.sin(Math.PI*clamp(p/.29))*48+
-      Math.sin(Math.PI*stride)**2*lerp(2)*.042;
+  function breathe(ink,time,amount){
+    const scale=.011*Math.sin(time*.0035)*amount;
+    ink.translate(0,99);ink.scale(1-.45*scale,1+scale);ink.translate(0,-99);
+  }
+  function waiting(c,time,still,x,feet,size){
+    feeding.shadow(c,x,feet,size,1);
+    drawActor(c,x,feet-84*size,ink=>{
+      ink.scale(size,size);
+      if(!still)breathe(ink,time,1);
+      shore.drawRoadTurn(ink,1);
+    });
+  }
+  function transition(c,time,still,config,p){
+    // 脚底作为推镜的锚点。先把林线换成夜景，再让铺装沿右岸推进到近景。
+    const travel=range(p,.265,.735);
+    const x=mix(1429,877,travel),feet=mix(911,901,travel);
+    const size=mix(.905,startSize,travel),zoom=size/.905;
+    function camera(){c.translate(x,feet);c.scale(zoom,zoom);c.translate(-1429,-911)}
+    if(p>=.76){
+      c.drawImage(bg,0,0);
+      waiting(c,time,still,x,feet,size);
+      feeding.twilight(c,1-range(p,.18,.94));
+      return;
+    }
+    c.drawImage(bg,0,0);
+    c.save();camera();
+    feeding.paint(c,time,still,config,1,true);
+    c.restore();
     c.save();
-    c.translate(lerp(0),lerp(1)-lift);
-    c.scale(scale,scale);
-    c.drawImage(pose.tile,-pose.cx,-pose.feet);
+    c.globalAlpha=.35*range(p,0,.58);
+    c.fillStyle='#18224b';c.fillRect(0,0,W,H);
+    c.restore();
+
+    const g=shoreCtx;
+    g.save();
+    city(g,p,x-877);
+    // 天际线和路面分别推进，右岸的石板最先被覆盖。
+    const front=2190-2920*range(p,.055,.89);
+    const blend=g.createLinearGradient(front-255,0,front+255,-83);
+    blend.addColorStop(0,'transparent');blend.addColorStop(.5,'#0008');blend.addColorStop(1,'black');
+    const sky=g.createLinearGradient(0,0,0,410);
+    sky.addColorStop(0,'rgba(0,0,0,'+range(p,.015,.26)+')');
+    sky.addColorStop(.65,'rgba(0,0,0,'+range(p,.08,.35)+')');
+    sky.addColorStop(1,'transparent');
+    m.clearRect(0,0,W,H);
+    m.fillStyle=blend;m.fillRect(0,0,W,H);
+    m.fillStyle=sky;m.fillRect(0,0,W,410);
+    g.globalCompositeOperation='destination-in';
+    g.drawImage(mask,0,0);
+    g.restore();
+    c.drawImage(incoming,0,0);
+    waiting(c,time,still,x,feet,size);
+    if(p<.515){
+      c.save();camera();c.globalAlpha=1-range(p,.22,.515);
+      feeding.foreground(c);c.restore();
+    }
+    feeding.twilight(c,1-range(p,.18,.94));
+  }
+
+  // 行走总时长的比例。滚动和按钮均在落脚处停住。
+  const beats={turn:.085,land:.17,crawl:.30,away:.355,bend:.675,rest:.989};
+  const stops=[0,beats.land,beats.away,1];
+  const curb={x:1238,y:391};
+  // 侧身图集分为俯身、交替蹬地和收腿。中间的一组首尾相同。
+  function crawl(u){
+    const entry=.21,exit=.77;
+    const lower=range(u,0,entry),rise=range(u,exit,1);
+    const cycles=clamp((u-entry)/(exit-entry));
+    const position=u<entry ? 16*lower : u>=exit ? 64+16*rise : 16+48*(cycles%1);
+    // 俯身时加速，最后一次前脚落地后制动。脚掌接触期按实际迈步距离推进。
+    const start=.5*entry,stop=.5*(1-exit);
+    const distance=u<entry ? u*u/(2*entry) :
+      u>exit ? 1-start-stop-(1-u)**2/(2*(1-exit)) : u-start;
+    const d=distance/(1-start-stop);
+    return {frame:position/80,d,base:99-16*(lower-rise)};
+  }
+  function paint(c,p,still,time){
+    const {turn,land,crawl:fold,away,rest}=beats;
+    c.save();
+    // 远处略微推近，保持路沿和小蛤蟆的接触点可见。
+    const focus=range(p,away,.976),zoom=1+.74*focus;
+    c.translate(-1090*focus,-52*focus);
+    c.scale(zoom,zoom);
+    c.drawImage(bg,0,0);
+    if(p===0){
+      waiting(c,time,still,877,901,startSize);
+      c.restore();return;
+    }
+    let x=877,y=901,z=startSize,lift=0,base=84,swivel=0,breath=0;
+    let name,frame;
+    if(p<turn){
+      name='road-turn';
+      frame=1-range(p,.011,.083);
+      lift=4*Math.sin(Math.PI*frame)**2;
+      breath=1-range(p,0,.034);
+    }else if(p<land){
+      name='road-leap';
+      frame=(p-turn)/(land-turn);
+      const k=49*frame,d=range(k,8,38);
+      lift=108*(range(k,8,23)-range(k,23,38));
+      x=mix(877,1144,d);y=mix(901,894,d);
+    }else if(p<fold){
+      name='night-gait';
+      const step=crawl((p-land)/(fold-land));
+      frame=step.frame;
+      const d=step.d;
+      x=mix(1144,1275,d);y=mix(894,879,d);
+      z=mix(startSize,1.1,d);
+      base=step.base-15;
+    }else if(p<away){
+      name='night-pivot';
+      frame=(p-fold)/(away-fold);
+      const d=smooth(frame);
+      x=mix(1275,1325,d);y=mix(879,852,d);
+      z=mix(1.1,1.06,d);base=mix(84,81,d);
+      lift=8*Math.sin(Math.PI*frame)**2;
+    }else{
+      // 从进入弯道到路沿，保持同一个背向步态。每轮首尾都以双脚着地衔接。
+      name='night-stride';
+      const t=clamp((p-away)/(rest-away));
+      const entry=.06,exit=.88,span=1-(entry+1-exit)/2;
+      const run=t<entry ? t*t/(2*entry*span) :
+        t>exit ? 1-(1-t)**2/(2*(1-exit)*span) : (t-entry/2)/span;
+      const cycles=7*run,phase=2*Math.PI*cycles;
+      frame=t===1 ? 1 : cycles%1;
+      // 远处步幅随透视缩短，最后沿垂直于路沿的方向收步。
+      const stride=run-.003*Math.sin(phase*2);
+      const d=stride*(1.35-.35*stride);
+      z=mix(1.06,.49,d);
+      x=mix(1325,curb.x,smooth(d))+370*d*(1-d)**2+4*z*Math.sin(phase);
+      y=mix(852,curb.y,d);
+      base=81;
+      lift=4*z*Math.sin(phase)**2;
+      swivel=-.027*Math.sin(phase);
+      breath=range(p,rest,1);
+    }
+    const ground=y+15*z*range(p,turn,land)*(1-range(p,fold,away));
+    feeding.shadow(c,x,ground,z,1-.60*lift/108);
+    drawActor(c,x,y-base*z-lift,ink=>{
+      ink.scale(z,z);ink.rotate(swivel);
+      if(!still && breath)breathe(ink,time,breath);
+      shore.drawNight(ink,name,frame);
+    });
     c.restore();
   }
-  function paint(c,p,still){
-    c.save();
-    c.translate(0,-4);
-    c.drawImage(background,0,0);
-    walk(c,p,still);
-    c.restore();
+  const stopView={x:curb.x*1.74-1090,y:curb.y*1.74-52,z:.49*1.74,zoom:1.74};
+  function curbBackground(c,x,y,z){
+    c.save();c.translate(x,y);c.scale(z,z);c.drawImage(bg,-curb.x,-curb.y);c.restore();
   }
-  return {load,paint};
+  return {load,paint,transition,atlases,stops,beats,stopView,curbBackground};
 })();

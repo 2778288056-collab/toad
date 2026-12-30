@@ -27,7 +27,13 @@ const shore = (() => {
   const poses={
     turn:{count:25,w:300,h:240},
     swim:{count:15,w:224,h:160},
-    leap:{count:50,w:352,h:240},
+    'road-leap':{count:50,w:344,h:256},
+    'night-stride':{count:41,w:256,h:224},
+    'night-pivot':{count:17,w:256,h:240},
+    'street-roll':{count:35,w:448,h:432},
+    'street-alert':{count:65,w:288,h:256},
+    'night-gait':{count:81,w:324,h:240},
+    'road-turn':{count:25,w:288,h:256},
     'water-leap':{count:50,w:352,h:240},
     'rock-hop':{count:40,w:288,h:240},
     'side-hunt':{count:45,w:400,h:320}
@@ -46,7 +52,11 @@ const shore = (() => {
       layers.set(id, image);
     }
     prepareCloudStrip(layers.get(3));
-    for(const [name,sheet] of Object.entries(poses)){
+    await loadPoses(Object.keys(poses));
+  }
+  async function loadPoses(names){
+    for(const name of names){
+      const sheet=poses[name];
       const image=new Image();
       image.src='assets/images/补帧/motion/'+name+'.png';
       try{
@@ -169,7 +179,7 @@ const shore = (() => {
 
   // 统一的 50 帧动作轴。第 8 格离水，第 23 格完成变身，第 38 格前脚触地（从 0 计）。
   const launch=8,peak=23,contact=38;
-  const lastFrame=poses.leap.count-1;
+  const lastFrame=poses['water-leap'].count-1;
   function airborneFrame(p,config){
     return lastFrame*clamp((p-config.toadAt)/(1-config.toadAt));
   }
@@ -213,7 +223,7 @@ const shore = (() => {
     }
     drawActor(ctx,x,y,c=>drawWaterToad(c,still?0:time,k));
   }
-  // 第二幕用「水里蛤蟆」，原 leap 仍供第三幕到第四幕调用。
+  // 第二幕用「水里蛤蟆」，道路跳跃沿用这一组关键帧时刻。
   function drawWaterToad(c,time,k=lastFrame){
     const breath=.009*Math.sin(time*.003)*smooth((k-43)/6);
     c.translate(0,89);
@@ -227,12 +237,8 @@ const shore = (() => {
   function drawHunt(c,t){
     pose(c,'side-hunt',t);
   }
-  function drawLanded(c,time,opacity,k=lastFrame){
-    const breath=.009*Math.sin(time*.003)*smooth((k-43)/6);
-    c.translate(0,89);
-    c.scale(1-breath*.5,1+breath);
-    c.translate(0,-89);
-    pose(c,'leap',k/lastFrame,opacity);
-  }
-  return {load, paint, actor, start, drawTurn, drawSwimmer, drawRockHop, drawHunt, drawLanded, isToad};
+  function drawRoadLeap(c,t){pose(c,'road-leap',t)}
+  function drawRoadTurn(c,t){pose(c,'road-turn',t)}
+  return {load, loadPoses, paint, actor, start, drawTurn, drawSwimmer, drawRockHop, drawHunt,
+    drawRoadLeap, drawRoadTurn, drawNight:pose, isToad};
 })();

@@ -1,15 +1,15 @@
 'use strict';
 // All movement, input and stage settings are centralized here (world units: 1920 × 1080).
 const CONFIG = {
-  crowdSlideMs:900, crowdWalkMs:2600, crowdSensitivity:1.3,
+  encounterMs:5410, crowdSlideMs:900, streetPanMs:5650, crowdWalkMs:5500, crowdSensitivity:1.3,
   start: {x:960,y:850}, end: {x:960,y:230},
   wheelSensitivity:0.00065, touchSensitivity:0.002, buttonStep:0.12,
   firstChange:.35, toadAt:.73, firstEnd:.28, secondStart:.42, secondEnd:.70, thirdStart:.82,
   slideMs:1680, jumpMs:920, feedingSlideMs:1580, feedingMs:1200, feedingThreshold:.18,
-  feedingEnd:.93, roadSlideMs:3600, roadJumpHeight:172,
-  roadEnd:.96, nightStart:.975, nightSlideMs:1100, walkMs:3000, walkSensitivity:1,
-  nightEnd:.986, crossingStart:.991, crossingSlideMs:950, crossingMs:2300,
-  crossingSensitivity:1.25, carArrivalMs:4100,
+  feedingEnd:.93, roadSlideMs:4800, roadJumpHeight:144,
+  roadEnd:.96, nightStart:.975, nightSlideMs:4200, walkMs:11000,
+  nightEnd:.986, crossingStart:.991, crossingSlideMs:2350, crossingMs:7400,
+  crossingSensitivity:1.25, carArrivalMs:7900,
   smoothing:10, frameMs:225, shallowAmplitude:14,
   windStrength:0.032, windSpeed:0.00075, maxSwayPx:12,
   waterAmplitude:24, waterPeriodMs:6500,
@@ -82,10 +82,32 @@ function smooth(value) {
 }
 let feedingInput=0;
 let fed=false;
+let lastWheel=0,startedOnCurb=false;
 function advance(delta){
  if(!ready || dialog.open || !delta)return;
  const {firstEnd,secondStart,secondEnd,thirdStart,feedingEnd,roadEnd,nightStart,nightEnd,crossingStart}=CONFIG;
+ if(previewScene==='3-5'||previewScene==='5'){
+  if(progress<feedingEnd){
+   if(delta>0)target=roadEnd;
+   return;
+  }
+  const stops=previewScene==='5'?[nightStart,nightEnd]:[feedingEnd,roadEnd,nightStart,nightEnd];
+  target=delta>0?(stops.find(x=>x>progress+1e-8)??nightEnd)
+    :(stops.reverse().find(x=>x<progress-1e-8)??(previewScene==='5'?nightStart:feedingEnd));
+  return;
+ }
+ if(previewScene==='3-4'){
+  target=delta>0?roadEnd:feedingEnd;
+  return;
+ }
+ if((crossPreview || streetPreview) && target<=nightEnd && progress<=nightEnd){
+  if(delta>0 && progress===nightEnd)target=crossingStart;
+  else target=delta>0?nightEnd:nightStart;
+  return;
+ }
  if(crossing.result){
+  if(crossPreview && delta>0)return;
+  if((previewScene==='7'||encounterPreview) && delta<0 && !crowd.active)return;
   if(crossing.result==='safe' && (delta>0 || crowd.active)){
    crowd.advance(delta);
    return;
@@ -103,7 +125,10 @@ function advance(delta){
  }
  if(target>=crossingStart){
   if(delta<0 && target===crossingStart)target=nightEnd;
-  else target=Math.min(1,Math.max(crossingStart,target+delta*(1-crossingStart)*CONFIG.crossingSensitivity));
+  else if(progress>=crossingStart){
+   const p=clamp((target-crossingStart)/(1-crossingStart));
+   target=crossingStart+(1-crossingStart)*crossing.next(p,delta,CONFIG);
+  }
   return;
  }
  if(target===nightEnd && delta>0 && progress===nightEnd){target=crossingStart;return;}
@@ -114,7 +139,12 @@ function advance(delta){
  }
  if(target>=nightStart){
   if(target===nightStart && delta<0)target=roadEnd;
-  else target=Math.min(nightEnd,Math.max(nightStart,target+delta*(nightEnd-nightStart)*CONFIG.walkSensitivity));
+  else {
+   // 一次操作完成一段完整动作，避免小蛤蟆停在半空或转身途中。
+   const stops=night.stops.map(f=>nightStart+f*(nightEnd-nightStart));
+   target=delta>0?(stops.find(x=>x>progress+1e-8)??nightEnd)
+    :(stops.reverse().find(x=>x<progress-1e-8)??nightStart);
+  }
   return;
  }
  if(target===roadEnd || progress>feedingEnd){
@@ -184,7 +214,9 @@ function move(dt){
     beyond(feedingEnd)?(roadEnd-feedingEnd)/roadSlideMs:
     (feedingEnd-thirdStart)/feedingMs;
   const step=dt*1000*rate;
+  const previous=progress;
   progress=Math.abs(gap)<=step?target:progress+Math.sign(gap)*step;
+  if(previous<feedingEnd && progress>feedingEnd)progress=feedingEnd;
   return;
  }
  const gap=target-progress;
@@ -456,6 +488,37 @@ function paintTransition(time,slide){
 }
 const hint=document.querySelector('.hints p+p');
 const state=document.querySelector('#state');
+// 只在经过叙事节点时更新页脚；回滚时同步还原。
+let lastRoadCue=-1;
+function updateRoadHint(road,dusk){
+ if(progress<CONFIG.feedingEnd || dusk>0){lastRoadCue=-1;return}
+ const cue=road===0?0:road<.35?1:road<.64?2:road<1?3:4;
+ if(cue===lastRoadCue)return;
+ lastRoadCue=cue;
+ const messages=['在池塘边，小蛤蟆能捉到虫子，也有草丛藏身。','石板沿着土路铺开，路旁的草丛被清走了。','脚下的石头也被移走了，小蛤蟆赶紧跳开。','它在路边停下来，回头望着池塘。','一条宽阔的石板路，隔开了它和水边的家。'];
+ const instruction=previewScene==='3-4'
+  ?(cue===0?'点击前进或向下滚动，观察浅滩的变化':'点击后退或向上滚动，恢复原来的浅滩')
+  :previewScene==='3-5'?(cue===0?'点击前进或向下滚动，看看浅滩发生了什么变化':'前进走入夜色，后退回到浅滩')
+  :cue===4?'向下滚动走入夜色，向上滚动返回浅滩':cue===0?'向下滚动前往路边，向上滚动返回湖岸':'向上滚动，返回浅滩';
+ hint.previousElementSibling.textContent=messages[cue];
+ hint.textContent=instruction;
+ canvas.setAttribute('aria-label',messages[cue]);
+ state.textContent=messages[cue];
+}
+let lastDeparture='';
+function updateDepartureHint(dusk,walk,street){
+ if(dusk<=0 || street>=.5){lastDeparture='';return}
+ const cue=dusk<.38?0:dusk<.85?1:walk<night.beats.turn?2:walk<night.beats.away?3:walk<night.beats.bend?4:walk<1?5:6;
+ const key=cue+'-'+stage+'-'+scene.dataset.act;
+ if(key===lastDeparture)return;
+ lastDeparture=key;
+ const message=['天色暗了，树丛后面露出一排排楼房。','岸边的水渐渐退去，露出干硬的泥地。','熟悉的藏身处没了，小蛤蟆只好离开。','它转过身，踏上冰凉的人行道。','它沿着弯道走远，寻找一片湿润的草地。','前面就是马路了，它放慢了脚步。','小蛤蟆在马路边停下，望着对面的草丛。'][cue];
+ hint.previousElementSibling.textContent=message;
+ hint.textContent=cue===6?(previewScene==='5'?'后退可重看这一段':previewScene==='3-5'?'点击后退，沿原路回到池塘':'向下滚动，帮助小蛤蟆过马路')
+  :'向下滚动继续，向上滚动沿原路返回';
+ canvas.setAttribute('aria-label',message);
+ state.textContent=message;
+}
 function render(time){
  const dt=Math.min((time-last)/1000,.05);
  last=time;
@@ -485,25 +548,12 @@ function render(time){
  ctx.fillStyle='#fff';
  ctx.fillRect(0,0,canvas.width,canvas.height);
  if(street>0){
-  if(street<.5)night.paint(ctx,1,reduced.matches);
-  else crossing.paint(ctx,across,dt,reduced.matches,CONFIG);
-  if(street<1){
-   ctx.save();
-   ctx.globalAlpha=1-Math.abs(2*street-1);
-   ctx.fillStyle='#10192d';
-   ctx.fillRect(0,0,canvas.width,canvas.height);
-   ctx.restore();
-  }
+  if(street<1)crossing.transition(ctx,street,reduced.matches,time,CONFIG);
+  else crossing.paint(ctx,across,dt,reduced.matches,CONFIG,time);
   if(crossing.result)target=progress;
  }else if(dusk>0){
-  // 在夜色最深时切换视角，避免两幅原画中的角色同时出现。
-  if(dusk<.5)feeding.paint(ctx,time,reduced.matches,CONFIG,1);
-  else night.paint(ctx,walk,reduced.matches);
-  ctx.save();
-  ctx.globalAlpha=1-Math.abs(2*dusk-1);
-  ctx.fillStyle='#10192d';
-  ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.restore();
+  if(dusk<1)night.transition(ctx,time,reduced.matches,CONFIG,dusk);
+  else night.paint(ctx,walk,reduced.matches,time);
  }else if(road>0){
   feeding.paint(ctx,time,reduced.matches,CONFIG,road);
  }else if(reveal===1){
@@ -537,17 +587,17 @@ function render(time){
    hint.textContent='向上滚动，沿原路返回';
   }
  }
- const next=act==='6'?(crossing.result==='hit'?16:crossing.result==='safe'?15:across>0?14:13):act==='5'?(walk===1?12:walk>.39?11:10):act==='4'?9:reveal===1?(fed?8:hunt>=.42?7:6):slide===0?(first<CONFIG.firstChange?1:2):slide<1?3:shore.isToad(second,CONFIG)?5:4;
+ const next=act==='6'?(crossing.result==='hit'?16:crossing.result==='safe'?15:across>0?14:13):act==='5'?(walk===1?12:walk>=night.beats.away?11:10):act==='4'?9:reveal===1?(fed?8:hunt>=.42?7:6):slide===0?(first<CONFIG.firstChange?1:2):slide<1?3:shore.isToad(second,CONFIG)?5:4;
  if(stage!==next){
   stage=next;
-  state.textContent=['','蝌蚪1','蝌蚪2','池塘与湖岸之间','第二幕，蝌蚪游向岸边','第二幕，蝌蚪在空中变成小蛤蟆，落到岸上','第三幕，小蛤蟆发现昆虫','小蛤蟆伸舌捕食','小蛤蟆吞下昆虫','第四幕，小蛤蟆来到路边','第五幕，小蛤蟆来到夜晚的人行道','小蛤蟆转身向远处走去','小蛤蟆走到了弯道远端'][stage];
-  if(act==='5')hint.previousElementSibling.textContent=stage===12?'继续向下滚动，来到马路边':'向下滚动，跟随小蛤蟆沿弯道走远';
+  state.textContent=['','蝌蚪1','蝌蚪2','池塘与湖岸之间','第二幕，蝌蚪游向岸边','第二幕，蝌蚪在空中变成小蛤蟆，落到岸上','第三幕，小蛤蟆发现昆虫','小蛤蟆伸舌捕食','小蛤蟆吞下昆虫','第四幕，小蛤蟆来到路边','第五幕，小蛤蟆来到夜晚的人行道','小蛤蟆转身向远处走去','小蛤蟆停在马路边'][stage];
+  if(act==='5')hint.previousElementSibling.textContent=stage===12?'继续向下滚动，帮助小蛤蟆过马路':'向下滚动，跟随小蛤蟆沿弯道走远';
   if(act==='6'){
-   const message=['向下滚动，帮助小蛤蟆过马路','继续向下滚动，前往右侧护栏','小蛤蟆安全到达了马路对面','小蛤蟆被汽车撞倒，没能活下来'][stage-13];
+   const message=['远处亮起了车灯，小蛤蟆停在树下的路沿。','车子越来越近了，快爬到右侧护栏旁！','小蛤蟆安全到达了马路对面','小蛤蟆被汽车撞倒，没能活下来'][stage-13];
    state.textContent='第六幕，'+message;
    canvas.setAttribute('aria-label',state.textContent);
    hint.previousElementSibling.textContent=message;
-   hint.textContent=stage===15?'向下滚动进入人群，向上滚动重新尝试':crossing.result?'向上滚动或点击后退，重新尝试':'向上滚动可后退';
+   hint.textContent=stage===13?'连续向下滚动或点击前进，帮助它过街':stage===15?(previewScene==='7'?'点击前进，跟它一起走进街道':crossPreview?'点击后退，重新尝试过街':'向下滚动进入人群，向上滚动重新尝试'):crossing.result?'向上滚动或点击后退，重新尝试':'连续向下滚动或点击前进';
   }
   scene.dataset.stage=String(stage);
   if(stage===8){
@@ -555,19 +605,29 @@ function render(time){
    hint.textContent='向下滚动前往路边，向上滚动返回湖岸';
   }
  }
+ updateRoadHint(road,dusk);
+ updateDepartureHint(dusk,walk,street);
  const feedingNow=target===CONFIG.feedingEnd && progress<target;
- back.disabled=target<=0 || feedingNow;
- forward.disabled=(target===1 && crossing.result!=='safe') || feedingNow || crossing.result==='hit';
+ if(previewScene==='3-5' && progress<CONFIG.feedingEnd){
+  hint.previousElementSibling.textContent='在池塘边，小蛤蟆能捉到虫子，也有草丛藏身。';
+  hint.textContent='点击前进或向下滚动，看看浅滩发生了什么变化';
+ }
+ back.disabled=previewScene==='7' || ((crossPreview || streetPreview) && target<=CONFIG.nightStart) || (previewScene==='5' && target===CONFIG.nightStart) || (previewScene==='3-5' && progress<CONFIG.feedingEnd) || ((previewScene==='3-4'||previewScene==='3-5') && target===CONFIG.feedingEnd) || target<=0 || feedingNow;
+ forward.disabled=(crossPreview && crossing.result==='safe') || ((previewScene==='3-5'||previewScene==='5') && target===CONFIG.nightEnd) || (previewScene==='3-4' && target===CONFIG.roadEnd) || (target===1 && crossing.result!=='safe') || feedingNow || crossing.result==='hit';
  scene.dataset.progress=progress.toFixed(5);
  requestAnimationFrame(render);
 }
-window.addEventListener('wheel',e=>{if(dialog.open)return;e.preventDefault();const units=e.deltaMode===1?16:e.deltaMode===2?innerHeight:1;advance(Math.max(-100,Math.min(100,e.deltaY*units))*CONFIG.wheelSensitivity)},{passive:false});
+window.addEventListener('wheel',e=>{if(dialog.open)return;e.preventDefault();
+ const inertia=e.timeStamp-lastWheel<180;
+ lastWheel=e.timeStamp;
+ if((progress===CONFIG.nightEnd || (progress===CONFIG.crossingStart && target===progress)) && inertia && e.deltaY>0)return;
+ const units=e.deltaMode===1?16:e.deltaMode===2?innerHeight:1;advance(Math.max(-100,Math.min(100,e.deltaY*units))*CONFIG.wheelSensitivity)},{passive:false});
 let touchY=null;
-scene.addEventListener('touchstart',e=>{touchY=e.touches.length===1?e.touches[0].clientY:null},{passive:true});
-scene.addEventListener('touchmove',e=>{if(dialog.open||touchY===null)return;e.preventDefault();const y=e.touches[0].clientY;advance(Math.max(-60,Math.min(60,touchY-y))*CONFIG.touchSensitivity);touchY=y},{passive:false});
+scene.addEventListener('touchstart',e=>{startedOnCurb=progress===CONFIG.nightEnd;touchY=e.touches.length===1?e.touches[0].clientY:null},{passive:true});
+scene.addEventListener('touchmove',e=>{if(dialog.open||touchY===null)return;e.preventDefault();const y=e.touches[0].clientY;if(progress===CONFIG.nightEnd && !startedOnCurb && touchY>y)return;advance(Math.max(-60,Math.min(60,touchY-y))*CONFIG.touchSensitivity);touchY=y},{passive:false});
 scene.addEventListener('touchend',()=>touchY=null);
 back.onclick=()=>advance(-CONFIG.buttonStep);forward.onclick=()=>advance(CONFIG.buttonStep);
-window.addEventListener('keydown',e=>{if(dialog.open)return;if(['ArrowDown','ArrowUp','PageDown','PageUp'].includes(e.key)){e.preventDefault();advance((e.key==='ArrowDown'||e.key==='PageDown'?1:-1)*CONFIG.buttonStep)}});
+window.addEventListener('keydown',e=>{if(dialog.open)return;if(e.repeat && progress===CONFIG.nightEnd && ['ArrowDown','PageDown'].includes(e.key))return;if(['ArrowDown','ArrowUp','PageDown','PageUp'].includes(e.key)){e.preventDefault();advance((e.key==='ArrowDown'||e.key==='PageDown'?1:-1)*CONFIG.buttonStep)}});
 function openInfo(){if(!ready||scene.dataset.act!=='1')return;returnFocus=document.activeElement;target=progress;velocity=0;dialog.showModal();document.querySelector('#close').focus()}
 for(const name of scenery){
  const path=document.createElementNS('http://www.w3.org/2000/svg','path');
@@ -601,7 +661,32 @@ async function loadAssets(){
  crowd.preload();
 }
 const previewScene=new URLSearchParams(location.search).get('scene');
-const startup=previewScene==='9'?crowd.previewPond():previewScene==='2-1'
+const crossPreview=['5-6','6'].includes(previewScene);
+const encounterPreview=previewScene==='7-8';
+const streetPreview=encounterPreview||['6-7','7'].includes(previewScene);
+async function previewRoad(){
+ const fifth=crossPreview||streetPreview||previewScene==='5',journey=previewScene==='3-5'||fifth;
+ if(encounterPreview){
+  await Promise.all([shore.loadPoses(['night-gait','road-leap','road-turn','street-alert','street-roll']),crowd.preload(true)]);
+ }else await Promise.all([shore.loadPoses(['road-leap','road-turn',...(fifth?[]:['side-hunt']),...(journey?night.atlases:[]),...(streetPreview?['street-alert','street-roll']:[])]),
+  fifth?null:feeding.load(),journey?night.load():null,(crossPreview||streetPreview)?crossing.load():null,streetPreview?crowd.preload(true):null]);
+ progress=target=previewScene==='6'?CONFIG.nightEnd:fifth?CONFIG.nightStart:journey?CONFIG.thirdStart:CONFIG.feedingEnd;
+ if(previewScene==='6-7')progress=target=CONFIG.nightEnd;
+ if(previewScene==='7'||encounterPreview){
+  progress=target=1;
+  crossing.arrive(CONFIG);
+  if(encounterPreview){
+   hotspots.style.display='none';
+   crowd.beginStreet();
+  }
+ }
+ fed=!journey;
+ ready=true;
+ scene.setAttribute('aria-busy','false');
+ document.querySelector('#loading').remove();
+ requestAnimationFrame(render);
+}
+const startup=streetPreview||['3-4','3-5','5','5-6','6'].includes(previewScene)?previewRoad():previewScene==='9'?crowd.previewPond():previewScene==='2-1'
  ? crowd.previewThrow()
  : Promise.all([shore.load(),feeding.load(),night.load(),crossing.load()]).then(loadAssets);
 startup.catch(error=>{document.querySelector('#loading').textContent=error.message;console.error(error)});
