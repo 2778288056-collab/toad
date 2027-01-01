@@ -5,7 +5,7 @@ const crossing=(()=>{
   const layer=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
   const background=layer(W,H);
   const reveal=layer(1920,1080);
-  const start={x:306,y:573,z:.83},end={x:1540,y:592,z:.70};
+  const start={x:306,y:573,z:toadScale/R},end={x:1540,y:592,z:start.z*.70/.83};
   const mix=(a,b,t)=>a+(b-a)*t;
   const range=(p,a,b)=>smooth((p-a)/(b-a));
   let elapsed=0,result='',car,tree,grass,crown;
@@ -83,7 +83,7 @@ const crossing=(()=>{
     const from=night.stopView;
     const arc=Math.sin(Math.PI*t)**2;
     const x=mix(from.x,start.x*R,t),y=mix(from.y,start.y*R,t)+88*arc;
-    night.curbBackground(c,x,y,from.zoom+1.62*t);
+    night.curbBackground(c,x,y,from.zoom+1.62*t,time,still,t);
     const g=reveal.getContext('2d');
     const zoom=x/start.x;
     g.save();g.clearRect(0,0,1920,1080);
@@ -97,7 +97,7 @@ const crossing=(()=>{
     g.fillStyle=mask;g.fillRect(0,0,1920,1080);g.restore();
     c.drawImage(reveal,0,0);
     const turn=range(t,.24,.78);
-    const z=mix(from.z,start.z*R,t)+.88*arc;
+    const z=mix(from.z,start.z*R*toadSize.crossing,t);
     const breath=still?0:.011*Math.sin(time*.0035);
     actor(c,x,y,z,-.08*turn,mix(81,84,turn),'night-pivot',1-turn,breath);
   }
@@ -122,7 +122,7 @@ const crossing=(()=>{
     const path=d+.095*d*(1-d);
     const step=range(k,.22,1.84);
     const far=range(k,2,cycles);
-    const z=mix(start.z,.91,step)-.21*far;
+    const z=start.z*(1+(.08*step-.21*far)/.83);
     const x=mix(start.x,end.x,path)+1.05*z*Math.sin(4*Math.PI*phase);
     const y=start.y+102*step+(end.y-start.y-102)*far+22*Math.sin(Math.PI*far);
     const angle=-.08+.41*(range(k,0,.73)-range(k,.73,1.97))+.08*step-.068*Math.sin(Math.PI*far);
@@ -153,7 +153,7 @@ const crossing=(()=>{
     if(gap>=0)vehicle(c,v);
     const alert=inLane?1-range(gap,10,155):0;
     const breath=still?0:.011*Math.sin(time*.0035)*(1-range(p,0,.025)+range(p,.98,1));
-    if(!roadOnly)actor(c,a.x,a.y,a.z,a.angle,a.base-4*alert,'night-gait',a.frame,breath);
+    if(!roadOnly)actor(c,a.x,a.y,a.z*toadSize.crossing,a.angle,a.base-4*alert,'night-gait',a.frame,breath);
     if(gap<0)vehicle(c,v);
     c.restore();
   }

@@ -1,7 +1,7 @@
 'use strict';
 // All movement, input and stage settings are centralized here (world units: 1920 × 1080).
 const CONFIG = {
-  encounterMs:5410, crowdSlideMs:900, streetPanMs:5650, crowdWalkMs:5500, crowdSensitivity:1.3,
+  encounterMs:5410, sniffMs:3650, reachMs:4600, palmMs:5100, crowdSlideMs:900, streetPanMs:5650, crowdWalkMs:5500, crowdSensitivity:1.3,
   start: {x:960,y:850}, end: {x:960,y:230},
   wheelSensitivity:0.00065, touchSensitivity:0.002, buttonStep:0.12,
   firstChange:.35, toadAt:.73, firstEnd:.28, secondStart:.42, secondEnd:.70, thirdStart:.82,
@@ -13,6 +13,8 @@ const CONFIG = {
   smoothing:10, frameMs:225, shallowAmplitude:14,
   windStrength:0.032, windSpeed:0.00075, maxSwayPx:12,
   waterAmplitude:24, waterPeriodMs:6500,
+  // 左右两片大草丛各由两层叶片组成。
+  insectCooldownMs:8000, insectPlants:[['左边草1','左边草2'],['右边草3','右边草4']],
 };
 const canvas=document.querySelector('#pond'),ctx=canvas.getContext('2d');
 const scene=document.querySelector('#scene'),hotspots=document.querySelector('#plant-hotspots');
@@ -82,9 +84,10 @@ function smooth(value) {
 }
 let feedingInput=0;
 let fed=false;
-let lastWheel=0,startedOnCurb=false;
+let lastWheel=0,startedOnCurb=false,retryStop=false;
 function advance(delta){
  if(!ready || dialog.open || !delta)return;
+ retryStop=false;
  const {firstEnd,secondStart,secondEnd,thirdStart,feedingEnd,roadEnd,nightStart,nightEnd,crossingStart}=CONFIG;
  if(previewScene==='3-5'||previewScene==='5'){
   if(progress<feedingEnd){
@@ -109,10 +112,12 @@ function advance(delta){
   if(crossPreview && delta>0)return;
   if((previewScene==='7'||encounterPreview) && delta<0 && !crowd.active)return;
   if(crossing.result==='safe' && (delta>0 || crowd.active)){
+   if(delta<0 && crowd.retryDeath()){retryStop=true;return;}
    crowd.advance(delta);
    return;
   }
   if(delta<0){
+   retryStop=crossing.result==='hit';
    crowd.reset();
    crossing.reset();
    progress=target=crossingStart;
@@ -387,6 +392,67 @@ const bankLayer=document.createElement('canvas');
 bankLayer.width=canvas.width;
 bankLayer.height=canvas.height;
 const bankCtx=bankLayer.getContext('2d');
+// 只响应指针实际移动，避免草叶随风经过静止的鼠标时反复惊起昆虫。
+const activeFlies=new Map(),lastFlight=new Map();
+const pondVisitors=[
+ {name:'小黄蝶',width:78,duration:2100,flutter:23,reach:310},
+ {name:'小蜜蜂',width:58,duration:1620,flutter:10,reach:335},
+ {name:'红蜻蜓',width:86,duration:1480,flutter:4,reach:435}
+];
+let nextVisitor=Math.floor(Math.random()*pondVisitors.length);
+async function loadVisitors(){
+ await Promise.all(pondVisitors.map(async visitor=>{
+  const image=new Image();
+  image.src='assets/images/第一幕/小飞虫/'+visitor.name+'.svg';
+  try{
+   await image.decode();
+   const tile=document.createElement('canvas');
+   tile.width=180;tile.height=150;
+   tile.getContext('2d').drawImage(image,0,0,180,150);
+   visitor.image=tile;
+  }catch{console.warn('未能载入'+visitor.name+'，改用原有飞虫');}
+ }));
+}
+function disturbGrass(event){
+ if(!ready || scene.dataset.act!=='1' || dialog.open || reduced.matches ||
+    event.pointerType==='touch' || !feeding.insect)return;
+ const now=performance.now(),plant=event.currentTarget.dataset.plant;
+ if(now-(lastFlight.get(plant)??-Infinity)<CONFIG.insectCooldownMs)return;
+ const matrix=hotspots.getScreenCTM();
+ if(!matrix)return;
+ const {x,y}=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+ const dir=x<960?1:-1;
+ lastFlight.set(plant,now);
+ const visitor=pondVisitors[nextVisitor];
+ nextVisitor=(nextVisitor+1)%pondVisitors.length;
+ const bug=visitor.image?visitor:null;
+ activeFlies.set(plant,{x,y,dir,bug,start:now,duration:bug?.duration??1500,
+  distance:bug?.reach??220,lift:95+Math.random()*90,
+  drift:y<230?130:-100,scale:.85,angle:Math.random()*Math.PI*2});
+}
+function paintFlies(time){
+ if(!activeFlies.size)return;
+ for(const [plant,f] of activeFlies){
+  const p=(time-f.start)/f.duration;
+  if(dialog.open || reduced.matches || p>=1){activeFlies.delete(plant);continue;}
+  if(p<=0)continue;
+  const rise=1-(1-p)**3,flutter=Math.sin(p*15+f.angle);
+  const x=f.x+f.dir*(f.distance*(.55*rise+.45*p)+13*flutter);
+  const y=f.y-Math.min(f.lift,f.y*.65)*Math.sin(Math.PI*rise*.85)
+    +f.drift*smooth(p)+(f.bug?.flutter??11)*Math.sin(p*19+f.angle);
+  ctx.save();
+  ctx.globalAlpha=smooth(p/.09)*(1-smooth((p-.64)/.36));
+  ctx.translate(x,y);
+  const scale=f.bug?1:f.scale;
+  ctx.scale(f.dir*scale,scale);
+  ctx.rotate(f.bug?-.31+.57*rise+.12*flutter:.38*rise+.18*flutter);
+  if(f.bug){
+   const w=f.bug.width,h=w*5/6;
+   ctx.drawImage(f.bug.image,-w/2,-h/2,w,h);
+  }else ctx.drawImage(feeding.insect,-17.5,-16);
+  ctx.restore();
+ }
+}
 function paintScenery(c,time){
  scenery.forEach((name,index)=>{
   c.save();
@@ -563,6 +629,7 @@ function render(time){
   feeding.transition(ctx,time,reveal,CONFIG,fed);
  }else if(slide===0){
   paintPond(time,first,true);
+  paintFlies(time);
  }else if(slide===1){
   shore.paint(ctx,time,reduced.matches,CONFIG);
   shore.actor(ctx,time,reduced.matches,second,CONFIG);
@@ -571,6 +638,7 @@ function render(time){
  }
  const act=street>=.5?'6':dusk>=.5?'5':road===1?'4':reveal===1?'3':slide===0?'1':slide===1?'2':'slide';
  if(scene.dataset.act!==act){
+  activeFlies.clear();
   scene.dataset.act=act;
   hotspots.style.display=act==='1'?'':'none';
   hover=null;
@@ -620,14 +688,16 @@ function render(time){
 window.addEventListener('wheel',e=>{if(dialog.open)return;e.preventDefault();
  const inertia=e.timeStamp-lastWheel<180;
  lastWheel=e.timeStamp;
+ // 黑屏回退只处理一次，避免同一手势的惯性继续退到前一幕。
+ if(retryStop && inertia && e.deltaY<=0)return;
  if((progress===CONFIG.nightEnd || (progress===CONFIG.crossingStart && target===progress)) && inertia && e.deltaY>0)return;
  const units=e.deltaMode===1?16:e.deltaMode===2?innerHeight:1;advance(Math.max(-100,Math.min(100,e.deltaY*units))*CONFIG.wheelSensitivity)},{passive:false});
 let touchY=null;
 scene.addEventListener('touchstart',e=>{startedOnCurb=progress===CONFIG.nightEnd;touchY=e.touches.length===1?e.touches[0].clientY:null},{passive:true});
-scene.addEventListener('touchmove',e=>{if(dialog.open||touchY===null)return;e.preventDefault();const y=e.touches[0].clientY;if(progress===CONFIG.nightEnd && !startedOnCurb && touchY>y)return;advance(Math.max(-60,Math.min(60,touchY-y))*CONFIG.touchSensitivity);touchY=y},{passive:false});
+scene.addEventListener('touchmove',e=>{if(dialog.open||touchY===null)return;e.preventDefault();const y=e.touches[0].clientY;if(progress===CONFIG.nightEnd && !startedOnCurb && touchY>y)return;advance(Math.max(-60,Math.min(60,touchY-y))*CONFIG.touchSensitivity);touchY=retryStop?null:y},{passive:false});
 scene.addEventListener('touchend',()=>touchY=null);
 back.onclick=()=>advance(-CONFIG.buttonStep);forward.onclick=()=>advance(CONFIG.buttonStep);
-window.addEventListener('keydown',e=>{if(dialog.open)return;if(e.repeat && progress===CONFIG.nightEnd && ['ArrowDown','PageDown'].includes(e.key))return;if(['ArrowDown','ArrowUp','PageDown','PageUp'].includes(e.key)){e.preventDefault();advance((e.key==='ArrowDown'||e.key==='PageDown'?1:-1)*CONFIG.buttonStep)}});
+window.addEventListener('keydown',e=>{if(dialog.open)return;if(e.repeat && retryStop && ['ArrowUp','PageUp'].includes(e.key)){e.preventDefault();return;}if(e.repeat && progress===CONFIG.nightEnd && ['ArrowDown','PageDown'].includes(e.key))return;if(['ArrowDown','ArrowUp','PageDown','PageUp'].includes(e.key)){e.preventDefault();advance((e.key==='ArrowDown'||e.key==='PageDown'?1:-1)*CONFIG.buttonStep)}});
 function openInfo(){if(!ready||scene.dataset.act!=='1')return;returnFocus=document.activeElement;target=progress;velocity=0;dialog.showModal();document.querySelector('#close').focus()}
 for(const name of scenery){
  const path=document.createElementNS('http://www.w3.org/2000/svg','path');
@@ -635,6 +705,13 @@ for(const name of scenery){
  if(name.includes('边草')){
   path.classList.add('plant-hotspot');path.setAttribute('role','button');path.setAttribute('tabindex','0');path.setAttribute('aria-label',`${name}：蝌蚪生活在哪里？`);
   path.onpointerenter=()=>hover=name;path.onpointerleave=()=>hover=null;path.onfocus=()=>hover=name;path.onblur=()=>hover=null;
+  const plant=CONFIG.insectPlants.find(group=>group.includes(name));
+  if(plant){
+   path.dataset.plant=plant[0];
+   path.addEventListener('pointerenter',()=>{
+    path.addEventListener('pointermove',disturbGrass,{once:true});
+   });
+  }
   path.onclick=()=>{path.focus();openInfo()};path.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openInfo()}};
  }else{path.classList.add('stone-hit-blocker');path.setAttribute('aria-hidden','true');}
  hotspots.append(path);hotspotNodes[name]=path;
@@ -662,12 +739,23 @@ async function loadAssets(){
 }
 const previewScene=new URLSearchParams(location.search).get('scene');
 const crossPreview=['5-6','6'].includes(previewScene);
-const encounterPreview=previewScene==='7-8';
+const sniffPreview=previewScene==='8-1';
+const escapePreview=previewScene==='8-2';
+const boxPreview=previewScene==='8-3-2';
+const palmPreview=previewScene==='8-3'||boxPreview;
+const handPreview=previewScene==='7-3-1'||palmPreview;
+const encounterPreview=previewScene==='7-8'||sniffPreview||escapePreview||handPreview;
 const streetPreview=encounterPreview||['6-7','7'].includes(previewScene);
 async function previewRoad(){
  const fifth=crossPreview||streetPreview||previewScene==='5',journey=previewScene==='3-5'||fifth;
- if(encounterPreview){
-  await Promise.all([shore.loadPoses(['night-gait','road-leap','road-turn','street-alert','street-roll']),crowd.preload(true)]);
+ if(palmPreview){
+  await Promise.all([shore.loadPoses(['road-leap','road-turn']),crowd.preload(true)]);
+ }else if(sniffPreview){
+  await Promise.all([shore.loadPoses(['night-gait','road-turn','street-roll']),crowd.preload(true)]);
+ }else if(escapePreview){
+  await Promise.all([shore.loadPoses(['night-gait','road-turn']),crowd.preload(true)]);
+ }else if(encounterPreview){
+  await Promise.all([shore.loadPoses(['night-gait','road-leap','road-turn','street-alert',...(handPreview?[]:['street-roll'])]),crowd.preload(true)]);
  }else await Promise.all([shore.loadPoses(['road-leap','road-turn',...(fifth?[]:['side-hunt']),...(journey?night.atlases:[]),...(streetPreview?['street-alert','street-roll']:[])]),
   fifth?null:feeding.load(),journey?night.load():null,(crossPreview||streetPreview)?crossing.load():null,streetPreview?crowd.preload(true):null]);
  progress=target=previewScene==='6'?CONFIG.nightEnd:fifth?CONFIG.nightStart:journey?CONFIG.thirdStart:CONFIG.feedingEnd;
@@ -688,5 +776,5 @@ async function previewRoad(){
 }
 const startup=streetPreview||['3-4','3-5','5','5-6','6'].includes(previewScene)?previewRoad():previewScene==='9'?crowd.previewPond():previewScene==='2-1'
  ? crowd.previewThrow()
- : Promise.all([shore.load(),feeding.load(),night.load(),crossing.load()]).then(loadAssets);
+ : Promise.all([shore.load(),feeding.load(),night.load(),crossing.load(),loadVisitors()]).then(loadAssets);
 startup.catch(error=>{document.querySelector('#loading').textContent=error.message;console.error(error)});

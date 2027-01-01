@@ -1,5 +1,14 @@
 'use strict';
 
+// 第四幕起共用的体型标尺。站姿约 200 像素高，俯身、跳跃不按外框逐帧缩放。
+const toadSize = Object.freeze({
+  standing:200, closeZoom:1.6,
+  crossing:0.72,    // 第六幕路沿等候和过街
+  encounter:0.80,   // 第八幕 1-1 小狗靠近和翻身装死
+  sniff:0.90,       // 第八幕 1-2 嗅闻近景
+});
+const toadScale = toadSize.standing / 200;
+
 // 第二幕按编号保存，避免两张标题同为「草3」的图层相互覆盖。
 const shore = (() => {
   const layers = new Map();

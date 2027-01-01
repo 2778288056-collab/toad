@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="300" viewBox="0 0 180 150">
+<defs>
+ <filter id="paper" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+  <feTurbulence type="fractalNoise" baseFrequency=".36" numOctaves="3" seed="12" result="fibers"/>
+  <feColorMatrix in="fibers" type="saturate" values="0"/>
+  <feComponentTransfer><feFuncA type="linear" slope="0" intercept=".36"/></feComponentTransfer>
+  <feComposite in2="SourceGraphic" operator="in"/>
+  <feBlend in2="SourceGraphic" mode="soft-light"/>
+ </filter>
+ <linearGradient id="gold" x2=".24" y2="1"><stop stop-color="#fff5a8"/><stop offset="1" stop-color="#f2a13f"/></linearGradient>
+ <linearGradient id="paperWing" x2=".8" y2=".8"><stop stop-color="#fffde9"/><stop offset="1" stop-color="#9bd6ce"/></linearGradient>
+</defs>
+<g filter="url(#paper)" stroke-linejoin="round" stroke-linecap="round">
+<g transform="rotate(-27 90 75)">
+ <path d="M101 76Q123 65 134 76M102 74Q123 48 132 55" stroke="#674638" stroke-width="2.6" fill="none"/>
+ <g fill="#e99143" stroke="#ffdf91" stroke-width="1.6">
+  <path d="M93 75C119 54 150 15 126 16C106 14 84 44 83 63Z"/>
+  <path d="M90 74C127 74 152 116 127 119Q92 114 82 80Z"/>
+ </g>
+ <g fill="url(#gold)" stroke="#ffedb9" stroke-width="2">
+  <path d="M92 76C102 53 89 9 61 5Q39 2 38 20C21 34 46 62 71 71Z"/>
+  <path d="M92 76C100 89 96 128 66 138Q44 143 42 129C17 120 44 89 68 80Z"/>
+ </g>
+ <path d="M87 71Q51 56 41 28Q38 58 79 73M86 82Q56 90 42 115Q43 93 86 82" fill="#d88132"/>
+ <path d="M56 21Q76 18 82 43M55 120Q73 120 83 102" fill="none" stroke="#fff9cd" stroke-width="5"/>
+ <g fill="#994e2e"><ellipse cx="57" cy="40" rx="6" ry="8"/><circle cx="60" cy="104" r="6"/></g>
+ <path d="M52 76Q69 68 102 70L102 80Q68 83 52 76" fill="#854428"/>
+ <ellipse cx="92" cy="75" rx="15" ry="8" fill="#ac6034"/><circle cx="109" cy="75" r="7" fill="#583d33"/>
+ <circle cx="111" cy="73" r="2" fill="#fffada"/>
+</g>
+</g></svg>

@@ -18,3 +18,28 @@
 #plant-hotspots .plant-hotspot:focus{outline:none}
 #plant-hotspots .plant-hotspot:focus-visible{fill:#efffc030;outline:none;filter:drop-shadow(0 0 4px #e2f4a4)}
 #plant-hotspots .stone-hit-blocker{cursor:default}
+.scene{container-type:inline-size}
+#home-thought{position:absolute;inset:0;pointer-events:none;filter:drop-shadow(0 .45cqw .5cqw #18253338)}
+#home-thought i,.thought-cloud{position:absolute}
+#home-thought i{background:#fff9e8;border-radius:49% 55% 48% 52%;aspect-ratio:1;animation:thought-dots 2.4s ease-in-out both}
+#home-thought i:first-child{left:26.4%;top:42%;width:1.15%;animation-delay:.4s}
+#home-thought i:nth-child(2){left:28.7%;top:36.7%;width:2.1%;animation-delay:.72s}
+.thought-cloud{left:30%;top:5%;width:53%;height:38%;display:grid;place-items:center;transform-origin:10% 85%;animation:thought-pop .86s cubic-bezier(.22,.85,.32,1.16) 3.2s both}
+.thought-cloud svg{position:absolute;width:100%;height:100%;inset:0}
+.thought-cloud p{position:relative;margin:0;color:#554331;font:600 2.32cqw/1.76 "Microsoft YaHei","PingFang SC",sans-serif;text-align:center;letter-spacing:.045em}
+.thought-cloud em{color:#387354;font-style:normal}
+/* 第一轮轻轻浮起消散，第二轮停住，接上自述云朵。 */
+@keyframes thought-dots{
+  0%,56%{opacity:0;transform:translateY(.65cqw) scale(.15)}
+  16%,74%{opacity:1;transform:translateY(-.1cqw) scale(1.13)}
+  25%,37%,85%,100%{opacity:1;transform:none}
+  50%{opacity:0;transform:translateY(-.46cqw) scale(.3)}
+}
+@keyframes thought-pop{from{opacity:0;transform:translateY(.8cqw) scale(.25)}to{opacity:1;transform:none}}
+@container (max-width:640px){
+  .thought-cloud{left:23%;top:1%;width:76%;height:42%}
+  .thought-cloud p{font-size:3.34cqw;line-height:1.46;letter-spacing:0}
+  #home-thought i:first-child{left:23%;top:41%;width:1.5%}
+  #home-thought i:nth-child(2){left:24.4%;top:35%;width:2.5%}
+}
+@media(prefers-reduced-motion:reduce){#home-thought i,.thought-cloud{animation:none}}

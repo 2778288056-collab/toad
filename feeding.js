@@ -144,7 +144,7 @@ const feeding = (() => {
     const jumpAt=.36-8/49*length;
     const k=49*clamp((t-jumpAt)/length);
     const travel=smooth((k-8)/30),up=smooth((k-8)/15),down=smooth((k-23)/15);
-    const x=1162+267*travel,size=.5+.405*travel;
+    const x=1162+267*travel,size=.5+(toadScale-.5)*travel;
     const ground=764+151*travel;
     const turn=clamp((t-.615)/.21);
     const lift=turn>0?4*Math.sin(Math.PI*turn)**2:0;
@@ -300,5 +300,5 @@ const feeding = (() => {
       c.restore();
     }
   }
-  return {load,paint,actor,transition,foreground,twilight,shadow};
+  return {load,paint,actor,transition,foreground,twilight,shadow,get insect(){return insect;}};
 })();

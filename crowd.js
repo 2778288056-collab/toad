@@ -1,10 +1,18 @@
 'use strict';
 
 const crowd=(()=>{
+  const thought=document.getElementById('home-thought');
+  function showThought(visible){
+    if(thought.hidden===visible)thought.hidden=!visible;
+  }
   const scenes={
     '1-1':[10,'小蛤蟆遇见了狗，躺下装死'],
     '1-2':[11,'狗凑近嗅了嗅小蛤蟆'],
+    '1-3':[10,'主人牵着小狗停在路边。小蛤蟆还在装死。'],
+    '1-4':[23,'小蛤蟆翻过身，悄悄爬到了池塘边。'],
     '2-1':[17,'有人向小蛤蟆扔石头'],
+    '2-2':[6,'扔石头的人走了。小蛤蟆活了下来，慢慢抬起头。'],
+    '2-3':[23,'小蛤蟆穿过草丛，终于看见了水面。'],
     '3-1':[5,'有人向小蛤蟆伸出了手'],
     '3-2':[12,'有人把小蛤蟆安置在盒子里'],
     '3-3':[18,'小蛤蟆被送回了水边'],
@@ -12,10 +20,29 @@ const crowd=(()=>{
     pond:[24,'小蛤蟆来到了新的池塘']
   };
   const rescue=['3-1','3-2','3-3','pond'];
-  const routes=[['1-1','1-2','pond'],['2-1'],rescue];
-  const outcomes=[rescue,['death'],['pond']];
+  const dogRoute=['1-1','1-2','1-3','1-4','pond'];
+  const escape=['2-2','2-3','pond'];
+  const routes=[dogRoute,['2-1'],rescue];
+  const outcomes=[rescue,['death'],escape];
+  const shoreScenes=['1-4','2-3'];
+  // 两条路线共用石面上的脚底坐标，终点与第九幕坐姿对齐。
+  const bank={x:354,y:710},seat={x:444,y:699};
   const pick=options=>options[Math.floor(Math.random()*options.length)];
   const panels=new Map();
+  // 以站姿或同一动作的图集尺寸换算原画比例。锚点依次取脚底、接触点或盒底。
+  const closeScale=toadScale*toadSize.closeZoom;
+  const crouchScale=233*closeScale/421;
+  const actors={
+    '2-1':[10,1060,874,crouchScale],
+    '3-3':[14,874,770,toadScale*266/268],
+    pond:[24,seat.x,seat.y,toadSize.standing/280]
+  };
+  function drawLayer(g,key,i,image,x,y,w,h){
+    const actor=actors[key];
+    if(!actor||actor[0]!==i){g.drawImage(image,x,y,w,h);return;}
+    const [,ax,ay,s]=actor;
+    g.drawImage(image,x+ax*(1-s),y+ay*(1-s),w*s,h*s);
+  }
   // 第九幕按原画顺序合并静止层，单独保留水和各簇草。坐标为原画像素。
   const pondLayers=[
     [1,0,0,1920,1080], [2,0,520,1920,560],
@@ -37,16 +64,18 @@ const crowd=(()=>{
         image.src='assets/images/第九幕/未命名作品-'+i+'.png';
         try{await image.decode();}
         catch{throw new Error('第九幕素材加载失败：未命名作品-'+i+'.png');}
-        tile.getContext('2d').drawImage(image,-x,-y);
+        drawLayer(tile.getContext('2d'),'pond',i,image,-x,-y,1920,1080);
         image.src='';
       }
       layers.push({last,tile,x,y,sway});
     }
     panels.set('pond',layers);
   }
-  function drawPond(time,still){
+  // 1-4、2-3 和第九幕的前 23 层相同，共用水面与草丛的动画时钟。
+  function drawPond(time,still,backgroundOnly=false){
     const t=time/1000;
     for(const {last,tile,x,y,sway} of panels.get('pond')){
+      if(last===24 && backgroundOnly)continue;
       if(last===2 && !still){
         const drift=10*Math.sin(.72*t)+3*Math.sin(1.31*t);
         ctx.drawImage(tile,-15+drift,y,1950,tile.height);
@@ -88,7 +117,7 @@ const crowd=(()=>{
       const out=key==='2-1' && i>14?foreground:tile;
       const scale=Math.max(1920/image.naturalWidth,1080/image.naturalHeight);
       const w=image.naturalWidth*scale,h=image.naturalHeight*scale;
-      out.getContext('2d').drawImage(image,(1920-w)/2,(1080-h)/2,w,h);
+      drawLayer(out.getContext('2d'),key,i,image,(1920-w)/2,(1080-h)/2,w,h);
       image.src='';
     }
     panels.set(key,tile);
@@ -121,6 +150,7 @@ const crowd=(()=>{
     const m=marks.getContext('2d');m.drawImage(encounter.rest,-600,-674);
     const mask=readPixels(m,620,290);
     if(!mask){
+      encounter.staticOnly=true;
       m.clearRect(0,0,620,290);
       encounter.marks=marks;
       panels.set('1-1',base);
@@ -244,9 +274,9 @@ const crowd=(()=>{
   }
   function streetPush(p,t){
     // 镜头围绕小蛤蟆的脚掌推进，狗和地面始终在同一坐标系。
-    const u=range(p,0,.425),z=1.083+(1.6/.85-1.083)*u;
+    const u=range(p,0,.425),z=between(streetZoom,closeScale/streetScale(finish[1]),u);
     ctx.save();
-    ctx.translate(between(1030+186*1.083,862,u),between(542+148*1.083,893,u));
+    ctx.translate(between(1030+186*streetZoom,862,u),between(542+148*streetZoom,893,u));
     ctx.scale(z,z);ctx.translate(-1216,-690);
     ctx.drawImage(panels.get('street'),0,0);
     pedestrians(1,false);streetLight(t,false);
@@ -281,12 +311,25 @@ const crowd=(()=>{
     focusChange(pulse(p,.218,.265,.332));
   }
   function playDead(p){
+    if(p>.492){
+      ctx.save();
+      // 翻身时缩放中心从脚掌移到背部，保持与落地姿势对齐。
+      const anchor=862-42*range((p-.492)/.253,.145,.58);
+      const scale=closeScale/1.6*toadSize.encounter;
+      ctx.translate(anchor,893);ctx.scale(scale,scale);ctx.translate(-anchor,-893);
+      try{drawRoll(p);}finally{ctx.restore();}
+      return;
+    }
+    drawRoll(p);
+  }
+  function drawRoll(p){
     if(p>=.93){ctx.drawImage(encounter.rest,0,0);return;}
     const roll=clamp((p-.492)/.253);
     const zoom=range(p,0,.425),turn=range(p,.366,.492);
-    const x=between(1030+(1216-1030)*1.083,862,zoom)-42*range(roll,.145,.58);
-    const y=between(542+(690-542)*1.083,893,zoom);
-    const z=between(.85*1.083,1.6,zoom);
+    const x=between(1030+(1216-1030)*streetZoom,862,zoom)-42*range(roll,.145,.58);
+    const y=between(542+(690-542)*streetZoom,893,zoom);
+    const z=between(streetScale(finish[1])*streetZoom,closeScale,zoom)
+      *between(1,toadSize.encounter,range(p,.21,.33));
     const squash=pulse(p,.302,.362,.436);
     const landing=range(roll,.36,.68);
     shade(x+9*z,y,154*z,24*z,.45*(1-landing)*(1-.48*pulse(roll,.15,.35,.58)));
@@ -327,13 +370,972 @@ const crowd=(()=>{
     nearView(p,streetTime+u*CONFIG.encounterMs/1000);
     playDead(p);
   }
+  // 第八幕 1-2。前九层是街景，狗和装死的小蛤蟆各自保留原始透明层。
+  const sniff={time:0};
+  const sniffStart=()=>encounter.staticOnly ? .43 : .97;
+  const settleSniff=.073;
+  async function loadSniff(){
+    const base=surface(),g=base.getContext('2d');
+    g.fillStyle='#455676';g.fillRect(0,0,1920,1080);
+    for(let i=1;i<=scenes['1-2'][0];i++){
+      const image=new Image();
+      image.src='assets/images/第八幕1-2/未命名作品-'+i+'.png';
+      try{await image.decode();}catch{throw new Error('第八幕 1-2 图层加载失败：'+i);}
+      if(i===10)sniff.dog=image;
+      else if(i===11)sniff.rest=image;
+      else g.drawImage(image,0,0);
+    }
+    panels.set('1-2',base);
+  }
+  // 去除跟在剪纸轮廓之外的地面投影，避免投影随头一起移动。
+  function cutPaper(art,path,x,y,w,h){
+    const tile=document.createElement('canvas');tile.width=w;tile.height=h;
+    const g=tile.getContext('2d');
+    g.translate(-x,-y);g.clip(path);g.drawImage(art,0,0);
+    const pixels=g.getImageData(0,0,w,h);
+    for(let k=3;k<pixels.data.length;k+=4){
+      pixels.data[k]*=range(pixels.data[k],100,204);
+    }
+    g.putImageData(pixels,0,0);
+    // 在剪纸背面重新投下软阴影，随轮廓移动。
+    const paper=document.createElement('canvas');
+    paper.width=w+52;paper.height=h+52;
+    const ink=paper.getContext('2d');
+    ink.shadowColor='rgba(28,15,20,.37)';ink.shadowBlur=21;ink.shadowOffsetY=7;
+    ink.drawImage(tile,26,26);
+    return paper;
+  }
+  // 原画的投影跨过下巴和前腿。保留脚边那一段，向鼻尖下方渐隐。
+  function legLayer(art,edge){
+    const body=surface(),g=body.getContext('2d');
+    g.drawImage(art,0,0);
+    const pixels=g.getImageData(640,475,860,605);
+    for(let i=3;i<pixels.data.length;i+=4){
+      const alpha=pixels.data[i];
+      const x=(i>>2)%860+640;
+      pixels.data[i]*=Math.max(range(alpha,115,190),range(x,edge,edge+144));
+    }
+    g.putImageData(pixels,640,475);
+    return body;
+  }
+  function wideRig(){
+    const art=encounter.dog;
+    const head=new Path2D('M854 133 Q984 159 1072 300 Q1102 292 1141 300 Q1250 97 1297 181 Q1344 251 1328 414 Q1392 520 1336 564 C1288 619 1222 626 1193 706 L1185 724 Q1120 835 955 785 L889 602 L885 393 L840 345Z');
+    const face=cutPaper(art,head,835,125,548,683);
+    const body=legLayer(art,1180),g=body.getContext('2d');
+    g.globalCompositeOperation='destination-out';
+    g.fill(head);g.lineWidth=8;g.stroke(head);
+    g.fill(new Path2D('M901 433 L1048 351 L1332 418 Q1388 532 1312 593 L1189 678 L1178 735 L1136 818 L953 818Z'));
+    // 接触阴影留在脚边，抬头后脚下不出现镂空。
+    g.globalCompositeOperation='destination-over';
+    g.save();
+    g.translate(1143,778);g.scale(258,101);
+    const shadow=g.createRadialGradient(0,0,0,0,0,1);
+    shadow.addColorStop(0,'rgba(23,17,30,.41)');shadow.addColorStop(1,'rgba(23,17,30,0)');
+    g.fillStyle=shadow;g.fillRect(-1,-1,2,2);g.restore();
+    // 用肩膀和前腿原有的材质接续原画中不可见的部分。
+    g.globalCompositeOperation='destination-over';
+    g.save();
+    g.clip(new Path2D('M1101 253 L1225 143 L1376 147 L1381 526 Q1352 576 1312 596 L1262 654 L1143 574Z'));
+    g.filter='brightness(68%)';g.drawImage(art,1410,405,108,136,1080,117,304,542);
+    g.restore();
+    g.save();
+    g.clip(new Path2D('M1215 445 L1343 451 L1312 605 Q1308 745 1193 710 Q1177 686 1215 445Z'));
+    g.filter="brightness(78%)";g.drawImage(art,1409,436,82,134,1171,435,171,298);
+    g.restore();
+    return {body,face};
+  }
+  function wideLook(p){
+    const {body,face}=encounter.wide??=wideRig();
+    const check=pulse(p,.018,.097,.18),turn=range(p,.178,.393);
+    ctx.drawImage(body,0,0);
+    ctx.save();
+    ctx.translate(1038+11*check-112*turn,754-28*check-140*turn);
+    ctx.rotate(.048*check+.182*turn);ctx.translate(-1038,-754);
+    ctx.drawImage(face,809,99);ctx.restore();
+  }
+  // 沿原画的毛边拆出头和下颌。前腿、背带和投影固定在街道上。
+  function sniffRig(){
+    const head=new Path2D('M660 0 H1598 Q1594 156 1517 304 L1552 311 L1550 334 L1579 340 L1566 361 L1597 371 L1578 418 L1598 431 L1570 469 L1594 479 L1567 498 L1580 508 L1546 534 L1567 541 Q1537 570 1496 602 C1412 660 1377 684 1291 711 Q1198 738 1162 704 Q1150 658 1092 714 L941 792 H660Z');
+    const jaw=new Path2D('M1130 641 L1300 664 L1290 711 L1257 736 L1225 770 L1191 810 Q1110 899 1040 891 L1040 845 L1120 782 L1148 708Z');
+    const face=cutPaper(sniff.dog,head,660,0,950,790);
+    const chin=cutPaper(sniff.dog,jaw,1020,611,366,286);
+    const body=legLayer(sniff.dog,1190),g=body.getContext('2d');
+    g.globalCompositeOperation='destination-out';
+    g.fill(new Path2D('M625 0H1605 Q1580 266 1534 297 L1621 377 L1582 534 Q1536 594 1488 608 L1262 736 Q1216 782 1186 819 L1148 902 H625Z'));
+    g.globalCompositeOperation='destination-over';
+    g.save();
+    g.clip(new Path2D('M1294 543 Q1332 528 1559 504 L1505 638 L1412 780 L1220 796 Q1223 780 1246 755 Q1240 720 1294 543Z'));
+    g.filter='brightness(67%)';g.drawImage(sniff.dog,1645,503,148,198,1193,484,384,361);
+    g.restore();
+    g.save();
+    g.clip(new Path2D('M1438 0H1649V521 Q1595 616 1421 627Z'));
+    g.filter='brightness(72%)';g.drawImage(sniff.dog,1627,33,84,214,1400,0,278,655);
+    g.restore();
+    return {body,face,chin};
+  }
+  // 近景和停留共用同一组眼位。用额头的原画纸纹合眼，不读取像素。
+  function sniffLids(){
+    return [[861,447,54,92],[1133,493,103,102]].map(([x,y,w,h])=>{
+      const lid=document.createElement('canvas');
+      lid.width=w+32;lid.height=h+32;
+      const a=lid.getContext('2d');
+      a.drawImage(sniff.dog,x-w/2-16,y-h-78,w+32,74,0,0,lid.width,lid.height);
+      // 纸纹外缘渐隐，合眼时不露出圆形贴片。
+      a.translate(lid.width/2,lid.height/2);a.scale(lid.width/2,lid.height/2);
+      const edge=a.createRadialGradient(0,0,.8,0,0,1);
+      edge.addColorStop(0,'black');edge.addColorStop(1,'transparent');
+      a.globalCompositeOperation='destination-in';a.fillStyle=edge;a.fillRect(-1,-1,2,2);
+      return {x,y,w,h,lid};
+    });
+  }
+  function blinkSniff(g,blink){
+    if(!blink)return;
+    const eyes=sniff.eyes??=sniffLids();
+    for(const {x,y,w,h,lid} of eyes){
+      g.save();g.translate(x,y);
+      g.drawImage(lid,-lid.width/2,-lid.height/2);
+      g.beginPath();g.ellipse(0,0,w/2+6,h/2+6,0,0,2*Math.PI);g.clip();
+      const height=(1-blink)*(h+6);
+      if(height>4&&blink<.91)g.drawImage(sniff.dog,x-w/2-3,y-h/2-3,w+6,h+6,-w/2-3,-height/2,w+6,height);
+      if(blink>.7){
+        g.lineCap='round';g.lineWidth=7;g.strokeStyle='#2a211c';
+        g.beginPath();g.moveTo(-w*.4,-3);g.quadraticCurveTo(0,14,w*.4,0);g.stroke();
+      }
+      g.restore();
+    }
+  }
+  function sniffDog(p){
+    const {body,face,chin}=sniff.rig??=sniffRig();
+    // 抬头换角度，先试探，再短促地闻两下，最后停在原画姿势。
+    const turn=1-range(p,.355,.61);
+    const breath=pulse(p,.58,.657,.732)+.70*pulse(p,.747,.813,.932);
+    const lift=77*turn+49*breath;
+    const blink=pulse(p,.48,.519,.564);
+    const close=.45*turn+.17*breath;
+    ctx.drawImage(body,0,0);
+    ctx.save();ctx.translate(837+148*turn+16*breath,672-lift);
+    ctx.rotate(-.10*turn+.028*breath);ctx.translate(-837,-672);
+    ctx.save();ctx.translate(1222,679);ctx.rotate(close);ctx.translate(-1222,-679);
+    ctx.drawImage(chin,994,585);ctx.restore();
+    ctx.drawImage(face,634,-26);
+    blinkSniff(ctx,blink);
+    ctx.restore();
+  }
+  // 停留时的两次短嗅、一段观察和一次慢嗅。鼻尖从原画位置抬起再落回去。
+  // 退出近景时逐渐收住动作，避免把半闭的眼睛或抬头的姿势带进下一幕。
+  function curiousDog(weight){
+    const t=sniff.time;
+    if(!t||weight<=0){ctx.drawImage(sniff.dog,0,0);return;}
+    const short=pulse(t,.22,.69,1.04)+.68*pulse(t,1.1,1.38,1.73);
+    const slow=pulse(t,3.52,4.32,5.04);
+    const lift=weight*(7*Math.sin(Math.PI*t/3.4)**2+27*short+18*slow);
+    const ear=weight*(16*pulse(t,1.72,1.9,2.15)+7*pulse(t,2.17,2.29,2.48));
+    const blink=weight*(pulse(t,2.51,2.63,2.79)+pulse(t,5.19,5.3,5.46));
+    let art=sniff.dog;
+    if(ear||blink){
+      const tile=sniff.detail??=surface(),g=tile.getContext('2d');
+      g.clearRect(0,0,1920,1080);
+      // 耳根固定，耳尖先弹起一次，再小幅回弹。
+      g.save();g.transform(1,0,-ear/265,1,ear,0);
+      g.drawImage(art,0,0,1920,265,0,0,1920,265);g.restore();
+      if(ear){
+        // 在耳廓与肩部之间接回原画，牵引带始终固定。
+        if(!sniff.shoulder){
+          const patch=sniff.shoulder=document.createElement('canvas');
+          patch.width=305;patch.height=265;
+          const a=patch.getContext('2d');a.drawImage(art,-1615,0);
+          const edge=a.createLinearGradient(0,0,82,0);
+          edge.addColorStop(0,'transparent');edge.addColorStop(1,'black');
+          a.globalCompositeOperation='destination-in';a.fillStyle=edge;a.fillRect(0,0,305,265);
+        }
+        g.clearRect(1697,0,223,265);
+        g.drawImage(sniff.shoulder,1615,0);
+      }
+      g.drawImage(art,0,265,1920,815,0,265,1920,815);
+      blinkSniff(g,blink);
+      art=tile;
+    }
+    // 以靠近下颌的前爪为支点。鼻头保持形状，抬头的幅度沿脸颊减至零。
+    const pivot=1180,nose=910,slope=lift/(pivot-nose);
+    ctx.drawImage(art,0,0,nose,1080,0,-lift,nose,1080);
+    ctx.save();ctx.transform(1,slope,0,1,0,-pivot*slope);
+    ctx.drawImage(art,nose,0,pivot-nose,1080,nose,0,pivot-nose,1080);ctx.restore();
+    ctx.drawImage(art,pivot,0,1920-pivot,1080,pivot,0,1920-pivot,1080);
+    // 两笔轻短的气流线随吸气朝鼻尖收拢。
+    for(const start of [.66,1.36,4.43]){
+      const u=(t-start)/.45;
+      if(u<=0||u>=1)continue;
+      ctx.save();ctx.translate(631+34*u,664-lift);
+      ctx.globalAlpha*=weight*.82*Math.sin(Math.PI*u);
+      ctx.lineCap='round';ctx.lineWidth=4.5;ctx.strokeStyle='#ffe9c9';
+      ctx.beginPath();ctx.moveTo(-11,-35);ctx.quadraticCurveTo(12,-34,32,-10);
+      ctx.moveTo(-4,17);ctx.quadraticCurveTo(10,10,26,14);ctx.stroke();ctx.restore();
+    }
+  }
+  // 只给头顶的线圈加一点呼吸带动的摆幅，装死的身体贴住地面。
+  // 同一体型基准随近景推镜放大，绕原图的背部接地点缩放。
+  function alignProne(g,close,push=close?1:0){
+    const x=close?833:820,y=close?907:893;
+    const scale=closeScale/1.6*between(toadSize.encounter,toadSize.sniff,push);
+    g.translate(x,y);
+    g.scale(scale,scale);
+    g.translate(-x,-y);
+  }
+  function proneToad(shot,close,p){
+    const x=close?1091:999,y=close?755:730;
+    const angle=.185*wave(4.7*p)*range(p,0,.16)*(1-range(p,.78,.93));
+    if(!angle){ctx.drawImage(shot.rest,0,0);return;}
+    if(!shot.spiral){
+      const box=close?[1037,680,111,140]:[961,670,86,100];
+      const [left,top,w,h]=box;
+      const body=surface(),g=body.getContext('2d');g.drawImage(shot.rest,0,0);
+      const pixels=g.getImageData(left,top,w,h);
+      const spiral=document.createElement('canvas');spiral.width=w;spiral.height=h;
+      const ink=spiral.getContext('2d'),part=ink.createImageData(w,h);
+      for(let k=0;k<pixels.data.length;k+=4){
+        if(pixels.data[k+2]<102)continue;
+        part.data.set(pixels.data.subarray(k,k+4),k);
+        pixels.data[k+3]=0;
+      }
+      ink.putImageData(part,0,0);g.putImageData(pixels,left,top);
+      shot.spiral={body,spiral,left,top};
+    }
+    const {body,spiral,left,top}=shot.spiral;
+    ctx.drawImage(body,0,0);
+    ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+    ctx.drawImage(spiral,left-x,top-y+angle*18);ctx.restore();
+  }
+  function poseCamera(close,zoom,push){
+    ctx.translate(820+13*push,834+73*push);
+    const scale=close?zoom/1.42:zoom;
+    ctx.scale(scale,scale);
+    ctx.translate(close?-833:-820,close?-907:-834);
+  }
+  // 只在静止帧交接原图，移动中不叠印两个头部。
+  function holdDrawing(close,opacity){
+    if(opacity<=0)return;
+    const shot=close?sniff:encounter;
+    if(!shot.hold){
+      shot.hold=surface();
+      const g=shot.hold.getContext('2d');
+      g.drawImage(panels.get(close?'1-2':'1-1'),0,0);
+      g.drawImage(shot.dog,0,0);
+      if(!close)g.drawImage(shot.shoe,0,0);
+      alignProne(g,close);
+      g.drawImage(shot.rest,0,0);
+    }
+    ctx.save();ctx.globalAlpha=opacity;ctx.drawImage(shot.hold,0,0);ctx.restore();
+  }
+  // 以小蛤蟆背部着地点配准两张原画，近景中的角色约为前一张的 1.42 倍。
+  function sniffShot(p){
+    const start=sniffStart();
+    if(p>=start){
+      if(!sniff.time){holdDrawing(true,1);return;}
+      ctx.drawImage(panels.get('1-2'),0,0);
+      curiousDog(range(p,start,start+.03));
+      ctx.save();alignProne(ctx,true);ctx.drawImage(sniff.rest,0,0);ctx.restore();
+      return;
+    }
+    if(encounter.staticOnly){
+      holdDrawing(false,1);
+      holdDrawing(true,range(p,.32,.43));
+      return;
+    }
+    const close=p>=.365;
+    const push=range(p,.045,.40);
+    const zoom=1+.42*push+.057*pulse(p,.28,.522,.89);
+    // 街景先转焦。头部在抬到最高处时切到侧面，视线始终落向小蛤蟆。
+    const streetMix=range(p,.337,.395);
+    if(streetMix<1){
+      ctx.save();poseCamera(false,zoom,push);
+      ctx.drawImage(panels.get('1-1'),0,0);ctx.drawImage(encounter.shoe,0,0);ctx.restore();
+    }
+    if(streetMix>0){
+      ctx.save();poseCamera(true,Math.max(1.42,zoom),push);
+      ctx.globalAlpha=streetMix;ctx.drawImage(panels.get('1-2'),0,0);ctx.restore();
+    }
+    ctx.save();poseCamera(close,zoom,push);
+    if(close)sniffDog(p);
+    else wideLook(p);
+    ctx.restore();
+    focusChange(pulse(p,.302,.365,.435));
+    ctx.save();poseCamera(close,zoom,push);
+    alignProne(ctx,close,push);
+    proneToad(close?sniff:encounter,close,p);
+    ctx.restore();
+    holdDrawing(close,close?range(p,.932,.97):1-range(p,0,.018));
+  }
+  const reach={};
+  async function loadReach(){
+    const paper=surface(),g=paper.getContext('2d');
+    g.fillStyle='#455676';g.fillRect(0,0,1920,1080);
+    for(let i=1;i<=scenes['3-1'][0];i++){
+      const image=new Image();
+      image.src='assets/images/第八幕3-1/未命名作品-'+i+'.png';
+      try{await image.decode();}catch{throw new Error('第八幕 3-1 图层加载失败：'+i);}
+      if(i<=3)g.drawImage(image,0,0);
+      else if(i===4){
+        reach.rest=surface();
+        const rest=reach.rest.getContext('2d');
+        rest.drawImage(paper,0,0);rest.drawImage(image,0,0);
+        splitSleeve(image);
+      }else reach.toad=image;
+    }
+    panels.set('3-1',paper);
+  }
+  function splitSleeve(image){
+    // 沿袖口下沿分割，连同手指边缘的水彩投影一起取出。
+    const cuff=new Path2D('M 610 0 H 1920 L 1899 9 1853 35 1800 74 1726 128 1715 150 1655 195 1625 205 1566 221 1567 239 1418 433 Q 1370 468 1302 433 L 1258 407 1210 567 1080 797 868 860 650 860 Z');
+    reach.arm=surface();
+    const arm=reach.arm.getContext('2d');
+    arm.clip(cuff);arm.drawImage(image,0,0);
+    const legs=reach.legs=surface(),g=legs.getContext('2d');
+    // 沿两侧裤缝延续被手腕遮住的纹理。只补袖口抬起后露出的区域。
+    g.drawImage(image,0,0);
+    const pixels=readPixels(g,1920,1080);
+    if(pixels){
+      const a=pixels.data;
+      for(let y=0;y<462;y++){
+        const depth=462-y;
+        const left=1295+.185*depth,knee=1478-.105*depth;
+        const sy=Math.round(462+depth*.31);
+        const edge=1295-(sy-462)*.22,joint=1478+(sy-462)*.36;
+        for(let x=Math.floor(left)-5;x<1920;x++){
+          const sx=x<knee ? edge+(x-left)*(joint-edge)/(knee-left) : joint+(x-knee)*(1919-joint)/(1919-knee);
+          const dest=4*(1920*y+x),src=4*(1920*sy+Math.round(sx));
+          const limit=y<222?1935-y*1.5:y<433?1602-(y-222)*.78:1450;
+          const weight=1-range(x,limit,limit+73);
+          for(let c=0;c<4;c++)a[dest+c]=between(a[dest+c],a[src+c],weight);
+        }
+      }
+      g.putImageData(pixels,0,0);
+    }
+    g.save();
+    g.clip(new Path2D('M 1375 0 L 1285 461 1180 834 460 905 0 905 0 0 Z'));
+    g.clearRect(0,0,1920,1080);g.restore();
+  }
+  function offerHand(p){
+    const settle=range(p,.83,.9);
+    if(settle<1){
+      ctx.drawImage(reach.legs,0,0);
+      const lower=1-range(p,.235,.613),extend=1-range(p,.575,.849);
+      const hesitate=pulse(p,.52,.599,.69);
+      const dx=240*lower+95*extend,dy=-212*lower-37*extend-9*hesitate;
+      const open=1-range(p,.432,.798);
+      ctx.save();ctx.translate(1300+dx,307+dy);
+      ctx.rotate(.145*lower+.045*extend);
+      const z=1-.084*lower;
+      ctx.scale(z,z);ctx.translate(-1300,-307);
+      // 局部横轴沿前臂，腕和指根分别松开，袖口与手掌始终相连。
+      ctx.rotate(-Math.PI/4);
+      function segment(a,b,slope,offset){
+        ctx.save();ctx.transform(1,slope,0,1,0,offset);
+        ctx.beginPath();ctx.rect(a,690,b-a+.8,830);ctx.clip();
+        ctx.rotate(Math.PI/4);ctx.drawImage(reach.arm,0,0);ctx.restore();
+      }
+      const wrist=-.142*open+.034*hesitate,curl=-.20*(1-range(p,.53,.827));
+      segment(570,1400,0,0);
+      segment(255,570,wrist,-570*wrist);
+      segment(-170,255,wrist+curl,-570*wrist-255*curl);
+      ctx.restore();
+    }
+    if(settle>0){
+      ctx.save();ctx.globalAlpha*=settle;ctx.drawImage(reach.rest,0,0);ctx.restore();
+    }
+  }
+  // 用脸颊上的纸纹画眼皮，睫毛随眼皮落下。
+  function blinkReach(b){
+    if(b<=0)return;
+    function lid(shape,x,y,w,h,base,end,peak,lash){
+      ctx.save();ctx.clip(new Path2D(shape));
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,base);
+      ctx.quadraticCurveTo(x+w*.5,peak,x+w,end);
+      ctx.lineTo(x+w,y);ctx.closePath();ctx.clip();
+      ctx.drawImage(reach.toad,364,696,47,41,x,y,w,h);
+      ctx.restore();
+      ctx.save();ctx.lineCap='round';ctx.strokeStyle='#48200d';ctx.lineWidth=4.8;
+      ctx.beginPath();ctx.moveTo(x,base);
+      ctx.quadraticCurveTo(x+w*.5,peak,x+w,end);
+      if(lash)ctx.quadraticCurveTo(x+w+4,end+1,x+w+8,end-4);
+      ctx.stroke();ctx.restore();
+    }
+    lid('M 415 646 C 415 598 493 588 496 644 C 501 710 409 690 415 646',414,601,83,88,
+      644+3*b,645+4*b,between(563,727,b),false);
+    lid('M 554 624 C 553 585 596 590 600 636 C 607 694 554 663 554 624',555,593,44,77,
+      622+1*b,633+6*b,between(569,703,b),true);
+  }
+  function reachToad(p,x,y,z){
+    const portrait=range(p,.244,.283);
+    if(portrait<1){
+      const blink=12*range(phase(streetTime/3.64),.74,.84)*(1-range(p,0,.055));
+      const breath=.017*wave(streetTime*.73)*(1-range(p,0,.09));
+      const turn=range(p,.121,.246),dip=pulse(p,.098,.186,.25);
+      const stretch=breath-.067*dip;
+      shade(x+9*z,y,154*z,24*z,.45*(1-portrait));
+      // 在同一透明画布上加权合成，对齐两眼和脚尖，避免透出街景。
+      drawActor(ctx,x,y-140,ink=>{
+        ink.translate(0,140);
+        ink.save();ink.scale(z*(1-.4*stretch),z*(1+stretch));
+        ink.transform(1,0,-.058*turn,1,0,0);ink.translate(0,-84);
+        if(turn)shore.drawNight(ink,'road-turn',turn*6/24,1-portrait);
+        else shore.drawNight(ink,'street-alert',(52+blink)/64);
+        ink.restore();
+        if(portrait>0){
+          ink.scale(z/1.66,z/1.66);
+          ink.globalAlpha=portrait;ink.drawImage(reach.toad,-445,-880);
+        }
+      });
+    }else{
+      const recoil=pulse(p,.387,.49,.694),lift=pulse(p,.62,.78,.933);
+      const breath=.011*lift-.068*recoil;
+      ctx.save();ctx.translate(x,y);ctx.scale(z/1.66,z/1.66);
+      ctx.transform(1-.32*breath,0,.045*recoil,1+breath,0,0);
+      ctx.translate(-445,-880);
+      ctx.drawImage(reach.toad,0,0);
+      blinkReach(pulse(p,.451,.475,.51));
+      ctx.restore();
+    }
+  }
+  function drawReach(p,still){
+    const mix=range(p,.255,.327);
+    const push=range(p,.014,.387),relax=range(p,.384,.79);
+    const x=between(1030+186*streetZoom,503,push)-58*relax;
+    const y=between(542+148*streetZoom,887,push)-7*relax;
+    const startScale=streetScale(finish[1]);
+    const z=between(startScale*streetZoom,1.83,push)-.17*relax;
+    // 两个景别共用脚下的锚点，拉焦时仅替换人物和街景。
+    if(mix<1){
+      ctx.save();ctx.translate(x,y);ctx.scale(z/startScale,z/startScale);ctx.translate(-1216,-690);
+      streetLayers(1,streetTime+p*CONFIG.reachMs/1000,still,false);
+      ctx.restore();
+    }
+    if(mix>0){
+      const camera=1+58/445*(1-relax);
+      ctx.save();ctx.translate(x,y);ctx.scale(camera,camera);ctx.translate(-445,-880);
+      ctx.globalAlpha=mix;
+      if(p<.9)ctx.drawImage(panels.get('3-1'),0,0);
+      if(x>445*camera){
+        ctx.save();ctx.scale(-1,1);
+        ctx.drawImage(panels.get('3-1'),0,0,330,1080,-1,0,331,1080);
+        ctx.restore();
+      }
+      offerHand(p);
+      ctx.restore();
+    }
+    focusChange(pulse(p,.219,.285,.363));
+    reachToad(p,x,y,z);
+  }
+  // 8 (3-1 → 3-2)。手腕、接触阴影和小蛤蟆的落脚点共用掌心坐标。
+  const takeoff=.225, contact=.377;
+  function palmPose(p){
+    const open=range(p,.018,.236),catching=pulse(p,contact,.408,.478);
+    const raise=range(p,.475,.61),carry=range(p,.61,.73);
+    const angle=.31*open-.044*catching+.083*raise+.092*carry;
+    const wx=1250+15*open+32*raise+23*carry;
+    const wy=300+155*open+18*catching-58*raise-13*carry;
+    const c=Math.cos(angle),s=Math.sin(angle);
+    return {angle,wx,wy,x:wx-219*c-258*s,y:wy-219*s+258*c,tilt:angle-.485};
+  }
+  function supportHand(p,palm){
+    const {angle,wx,wy}=palm;
+    ctx.drawImage(panels.get('3-1'),0,0);
+    ctx.drawImage(reach.legs,0,0);
+    ctx.save();ctx.translate(wx,wy);ctx.rotate(angle);ctx.translate(-1250,-300);
+    ctx.drawImage(reach.cloth,1254,-454);
+    ctx.drawImage(reach.arm,0,0);ctx.restore();
+    const original=1-range(p,0,.062);
+    if(original>0){
+      ctx.save();ctx.globalAlpha=original;ctx.drawImage(reach.rest,0,0);ctx.restore();
+    }
+  }
+  function palmFrog(p,palm){
+    const air=clamp((p-takeoff)/(contact-takeoff));
+    const lift=4*306*air*(1-air);
+    const x=between(445,palm.x,air),y=between(880,palm.y,air)-lift;
+    const tilt=palm.tilt*range(air,.5,1)-.16*pulse(air,0,.23,.68);
+    const z=between(1.66,1.52,air);
+    const portrait=1-range(p,.036,.074)+range(p,.552,.598);
+    const turn=1-range(p,.071,.151)+range(p,.474,.554);
+    // 展腿蹬地、腾空、前掌着地，最后屈膝缓冲。
+    const frame=p<takeoff?9*clamp((p-.151)/(takeoff-.151))
+      :air<1?9+25*air:34+15*clamp((p-contact)/.098);
+    if(air<1)shade(x,y+lift+air*250,226+lift*.31,36+lift*.13,(1-portrait)*.45*(1-range(air,0,.71)));
+    if(air>.48){
+      ctx.save();ctx.translate(palm.x,palm.y);ctx.rotate(palm.tilt);
+      const touch=range(air,.48,1);
+      shade(-7,-2,166,35+lift*.15,.54*touch);
+      shade(10,8,83,16,.52*touch*touch);shade(-79,5,51,14,.52*range(p,contact,.408));
+      shade(99,-5,45,11,.42*range(p,contact,.408));
+      ctx.restore();
+    }
+    const breath=.018*pulse(p,.57,.64,.708);
+    ctx.save();ctx.translate(x,y);ctx.rotate(tilt);ctx.scale(z,z);
+    ctx.scale(1-.32*breath,1+breath);
+    if(portrait===1){
+      ctx.scale(1/1.66,1/1.66);ctx.translate(-445,-880);
+      if(air===1){
+        ctx.drawImage(reach.perched,255,552);
+        blinkReach(pulse(p,.613,.634,.659));
+      }
+      else ctx.drawImage(reach.toad,0,0);
+    }else{
+      drawActor(ctx,0,-84,ink=>{
+        ink.save();
+        ink.translate(0,84);
+        ink.transform(1,0,-.058*turn,1,0,0);
+        ink.translate(0,-84);
+        if(turn)shore.drawNight(ink,'road-turn',Math.round(turn*6)/24,1-portrait);
+        else shore.drawRoadLeap(ink,frame/49);
+        ink.restore();
+        if(portrait){
+          ink.translate(0,84);ink.scale(1/1.66,1/1.66);
+          ink.globalAlpha=portrait;
+          if(air===1)ink.drawImage(reach.perched,-190,-328);
+          else ink.drawImage(reach.toad,-445,-880);
+        }
+      });
+    }
+    ctx.restore();
+  }
+  // 给画面边缘的衣领和袖口留出起伏余量，盒子和手指始终按原尺寸绘制。
+  const carryPad=18;
+  let carryTime=0;
+  function carryLayer(){
+    const tile=surface();
+    tile.height+=2*carryPad;
+    const g=tile.getContext('2d');
+    g.translate(0,carryPad);
+    return tile;
+  }
+  function extendClothing(tile){
+    const g=tile.getContext('2d');
+    g.save();
+    g.scale(1,-1);
+    for(const edge of [0,1080]){
+      const start=edge?edge-carryPad:0;
+      g.drawImage(tile,0,start+carryPad,1920,carryPad,0,start-2*edge,1920,carryPad);
+    }
+    g.restore();
+  }
+  async function loadBox(){
+    // 第 10 层内含小蛤蟆和半透明盒壁，换景时只绘制一次。
+    const back=surface(),coat=carryLayer(),arms=carryLayer(),g=back.getContext('2d');
+    const rest=reach.boxRest=surface(),final=rest.getContext('2d');
+    g.fillStyle='#455676';g.fillRect(0,0,1920,1080);
+    for(let i=1;i<=scenes['3-2'][0];i++){
+      const image=new Image();
+      image.src='assets/images/第八幕3-2/未命名作品-'+i+'.png';
+      try{await image.decode();}catch{throw new Error('第八幕 3-2 图层加载失败：'+i);}
+      if(i<=3)g.drawImage(image,0,0);
+      else (i<=7?coat:arms).getContext('2d').drawImage(image,0,0);
+      if(i===3)final.drawImage(back,0,0);
+      if(i>3)final.drawImage(image,0,0);
+    }
+    extendClothing(coat);extendClothing(arms);
+    panels.set('3-2',back);reach.coat=coat;reach.box=arms;
+    // 分离地面阴影，落掌时仅在手上留下贴近脚趾的小投影。
+    const cut=document.createElement('canvas');
+    cut.width=380;cut.height=360;
+    const ink=cut.getContext('2d');ink.drawImage(reach.toad,-255,-552);
+    const pix=readPixels(ink,380,360);
+    if(pix){
+      const a=pix.data;
+      for(let i=0;i<a.length;i+=4)a[i+3]*=range(a[i+3],140,224);
+      ink.putImageData(pix,0,0);
+    }
+    reach.perched=cut;
+    // 用靠近上边缘的衣料延伸画外部分，翻动手腕时不露出裁切线。
+    const cloth=document.createElement('canvas');
+    cloth.width=940;cloth.height=455;
+    const c=cloth.getContext('2d');
+    c.beginPath();c.moveTo(0,455);c.lineTo(334,0);c.lineTo(940,0);c.lineTo(668,455);c.closePath();
+    c.clip();c.translate(0,455);c.transform(1,0,-.73,1,0,0);
+    const tile=document.createElement('canvas');tile.width=490;tile.height=234;
+    const clothInk=tile.getContext('2d');
+    for(const i of [1,-1])for(const j of [1,-1]){
+      clothInk.setTransform(i,0,0,j,i===1?0:490,j===1?0:234);
+      clothInk.drawImage(reach.arm,1420,1,245,117,0,0,245,117);
+    }
+    c.fillStyle=c.createPattern(tile,'repeat');c.fillRect(0,-455,700,455);
+    c.fillStyle='#f4d7b7';c.fillRect(0,-455,5,455);
+    reach.cloth=cloth;
+  }
+  // 两个景别共用眼睛和前脚的定位。先在掌心停留，再跟随手臂往上抬。
+  function boxCamera(p){
+    const pull=range(p,.783,.984);
+    return {x:between(974,1040,pull),y:between(739,780,pull),z:between(1.335,1,pull)};
+  }
+  function palmShot(p){
+    const palm=palmPose(p);
+    const zoom=1+.135*range(p,0,.32)+.27*range(p,.389,.61);
+    const follow=range(p,.31,.61),match=range(p,.61,.733);
+    const box=boxCamera(p);
+    const k=between(zoom,box.z*1.241*1.66/1.52,match);
+    const tx=between(960+zoom*(-960+76*pulse(p,0,.21,.423)),box.x-palm.x*k,match);
+    const ty=between(540+zoom*(-540+112*follow),box.y-palm.y*k,match);
+    ctx.save();ctx.translate(tx,ty);ctx.scale(k,k);
+    supportHand(p,palm);
+    palmFrog(p,palm);
+    ctx.restore();
+  }
+  function rescueShot(p,dt,still){
+    if(still || p<=.9)carryTime=0;
+    else carryTime+=Math.min(dt,.05);
+    if(still && p===1){ctx.drawImage(reach.boxRest,0,0);return;}
+    const mix=range(p,.728,.766);
+    if(mix<1)palmShot(p);
+    if(mix>0){
+      const {x,y,z}=boxCamera(p);
+      const rise=1-range(p,.765,.927),settle=pulse(p,.874,.916,.961);
+      // 落脚快、回升慢。左右步重心稍有不同，双手稍后跟上并缓冲起伏。
+      const weight=range(p,.9,1)*range(carryTime,0,.48);
+      const stride=carryTime/.64;
+      const step=s=>wave(s)+.14*wave(2*s-.16)+.08*wave(s/2);
+      const bodyY=10.5*weight*step(stride);
+      const boxY=7.5*weight*step(stride-.08)-6*settle;
+      // 仅在叠化时先合成整幅近景。镜头停稳后直接分层绘制，街景保持静止。
+      const tile=reach.shot??=surface(),g=mix<1?tile.getContext('2d'):ctx;
+      ctx.save();ctx.globalAlpha=mix;ctx.translate(x,y);ctx.scale(z,z);
+      ctx.translate(-1040,-780);
+      g.drawImage(panels.get('3-2'),-37*rise,-74*rise,1920+74*rise,1080+74*rise);
+      g.drawImage(reach.coat,-37*rise,bodyY-74*rise-carryPad*(1+74*rise/1080),
+        1920+74*rise,reach.coat.height*(1+74*rise/1080));
+      g.drawImage(reach.box,0,boxY-carryPad);
+      if(mix<1)ctx.drawImage(tile,0,0);
+      ctx.restore();
+    }
+  }
+  // 第八幕后半段。保留角色、前景及地面各自的画层，镜头变换只作用于所属景别。
+  const part={};
+  // 1-3 的原画把脚和路面投影画在同一层。沿鞋底、爪缝裁掉旧影，保留纸边和衣物自身的明暗。
+  const streetMasks={
+    owner:{
+      outline:`M0 0H1920V650H900L881 669Q826 714 749 718L748 730
+        Q686 749 620 738L607 660H470L389 730L386 772
+        Q321 791 211 782Q185 778 166 718L100 690H0Z`,
+    },
+    dog:{
+      outline:`M0 0H1920V598H1636L1626 678Q1611 721 1557 696
+        L1538 652Q1475 635 1453 615L1436 619Q1430 665 1468 678
+        Q1517 689 1497 751Q1405 763 1378 744L1332 680L1310 651
+        L1299 611Q1260 596 1242 580Q1210 622 1224 655Q1284 663 1265 715
+        Q1174 731 1161 703L1128 626Q1089 643 1089 681
+        Q1135 714 1111 752Q984 762 981 721L975 610H0Z`,
+    }
+  };
+  async function separate(key,groups){
+    const layers=part[key]={};
+    for(const [name,first,last=first] of groups){
+      const tile=layers[name]=surface(),g=tile.getContext('2d');
+      if(name==='back'){g.fillStyle='#28344a';g.fillRect(0,0,1920,1080);}
+      for(let i=first;i<=last;i++){
+        const img=new Image();
+        img.src='assets/images/第八幕'+key+'/未命名作品-'+i+'.png';
+        try{await img.decode();}catch{throw new Error('第八幕 '+key+' 缺少第 '+i+' 层');}
+        const cut=key==='1-3'&&streetMasks[name];
+        if(cut)g.clip(new Path2D(cut.outline));
+        g.drawImage(img,0,0,1920,1080);
+        img.src='';
+      }
+    }
+    panels.set(key,layers.back);
+  }
+  function frame(x,y,z,paint){
+    ctx.save();ctx.translate(x*(1-z),y*(1-z));ctx.scale(z,z);
+    paint();ctx.restore();
+  }
+  function alpha(a,paint){
+    if(a<=0)return;
+    ctx.save();ctx.globalAlpha*=a;paint();ctx.restore();
+  }
+  // 只转场底片，单独绘制锚定的主角。两幅半透明纸景不直接叠色。
+  let previousView;
+  function blend(a,before,after){
+    if(a<=0){before();return;}
+    if(a>=1){after();return;}
+    before();
+    previousView??=surface();
+    previousView.getContext('2d').drawImage(canvas,0,0);
+    after();
+    alpha(1-a,()=>ctx.drawImage(previousView,0,0));
+  }
+  function poseAt(name,f,x,y,z,base=100,opacity=1,squash=0){
+    if(opacity<=0)return;
+    alpha(opacity,()=>drawActor(ctx,x,y-100*z,ink=>{
+      ink.translate(0,100*z);
+      ink.scale(z*(1+.31*squash),z*(1-squash));ink.translate(0,-base);
+      shore.drawNight(ink,name,f);
+    }));
+  }
+  function profile(x,y,z,f=0,amount=1){
+    shade(x,y,144*z,24*z,.49*amount);
+    poseAt('road-turn',f,x,y,z,100,amount);
+  }
+  // 1-3 镜头拉开时收住最后一步。各关节沿原画的剪纸边缘拆开，地影留在路面。
+  function preparePause(){
+    const art=part['1-3'],{owner,dog}=art,g=art.back.getContext('2d');
+    shade(486,767,448,61,.105,g);
+    shade(283,784,164,24,.42,g);
+    shade(683,742,119,21,.37,g);
+    shade(1299,745,402,62,.185,g);
+    shade(1054,752,101,19,.35,g);
+    shade(1215,724,79,17,.23,g);
+    shade(1438,753,104,20,.36,g);
+
+    // 裁去各分件自带的外投影，防止转动时露出矩形边缘。
+    for(const src of [dog,owner]){
+      const ink=src.getContext('2d'),pix=readPixels(ink,1920,1080);
+      if(pix){
+        const d=pix.data;
+        for(let i=3;i<d.length;i+=4)d[i]*=range(d[i],120,204);
+        ink.putImageData(pix,0,0);
+      }else{
+        ink.save();ink.globalCompositeOperation='destination-in';
+        ink.drawImage(src,0,0);ink.drawImage(src,0,0);ink.restore();
+      }
+    }
+    function detach(src,x,y,w,h,shape){
+      const piece=document.createElement('canvas');piece.width=w;piece.height=h;
+      const outline=new Path2D(shape),a=piece.getContext('2d');
+      a.translate(-x,-y);a.save();a.clip(outline);a.drawImage(src,0,0);a.restore();
+      const b=src.getContext('2d');b.save();b.globalCompositeOperation='destination-out';
+      b.fill(outline);b.lineWidth=1;b.stroke(outline);b.restore();
+      return {piece,x,y};
+    }
+    function lining(layer,shape,sx,sy,sw,sh,x,y,w,h){
+      const a=layer.piece.getContext('2d');
+      a.save();a.globalCompositeOperation='destination-over';a.clip(new Path2D(shape));
+      a.drawImage(layer.piece,sx-layer.x,sy-layer.y,sw,sh,x,y,w,h);a.restore();
+    }
+    art.arm=detach(owner,529,0,450,300,'M552 0Q595 98 655 154 Q647 192 701 217 Q728 233 751 214L786 284L961 296V0Z');
+    art.shoe=detach(owner,590,530,305,227,'M600 639L630 626 Q689 611 731 585L760 583H900V765H590Z');
+    // 鞋尖落下时沿脚踝的斜边镜像接续皮肤纹理。
+    const ankle=art.shoe.piece.getContext('2d');
+    ankle.save();ankle.globalCompositeOperation='destination-over';
+    ankle.clip(new Path2D('M629 645L602 573L702 542L740 611Z'));
+    ankle.translate(678,611);ankle.rotate(-.36);ankle.scale(1,-1);ankle.rotate(.36);
+    ankle.drawImage(art.shoe.piece,590-678,530-607);ankle.restore();
+    art.head=detach(dog,1330,120,433,455,'M1414 347L1405 372Q1380 389 1386 425 Q1349 471 1366 501L1430 533Q1465 545 1536 527 L1760 556V120H1414Z');
+    art.tail=detach(dog,955,146,270,282,'M955 146H1225V261L1122 315L1115 347L1068 409L955 408Z');
+    art.paw=detach(dog,1435,530,220,198,'M1450 613Q1493 597 1537 557L1650 562V722H1528L1512 660Z');
+    lining(art.paw,'M1454 616L1444 567L1496 532L1559 574L1490 640Z',1513,590,53,29,1440,530,123,114);
+    art.lead=detach(dog,675,145,380,382,'M675 145H935L1041 431V513H675Z');
+    // 给袖子、尾根和颈部后面补上被原画遮住的布料和毛色。
+    function behind(src,shape,sx,sy,sw,sh,x,y,w,h,dark=false){
+      const a=src.getContext('2d');a.save();a.globalCompositeOperation='destination-over';
+      if(dark)a.filter='brightness(77%)';
+      a.clip(new Path2D(shape));a.drawImage(src,sx,sy,sw,sh,x,y,w,h);a.restore();
+    }
+    behind(owner,'M525 0H762L735 134L735 248L640 238L618 150Z',411,76,128,111,519,0,246,255);
+    behind(dog,'M1364 416L1428 358L1541 431Q1555 519 1511 566L1453 580L1358 490Z',1198,529,121,40,1342,443,220,119,true);
+    behind(dog,'M1048 389Q1075 358 1102 364L1125 376L1074 410Z',1132,343,67,70,1024,356,116,73);
+  }
+
+  function pivotPiece({piece,x,y},px,py,angle,dx=0,dy=0){
+    ctx.save();ctx.translate(px+dx,py+dy);ctx.rotate(angle);
+    ctx.drawImage(piece,x-px,y-py);ctx.restore();
+  }
+  function glance(head,blink){
+    const {piece,x,y}=head;
+    ctx.save();ctx.shadowColor="rgba(61,32,19,.34)";ctx.shadowBlur=9;ctx.shadowOffsetY=5;
+    ctx.drawImage(piece,x,y);ctx.restore();
+    if(!blink)return;
+    for(const [cx,cy,w,h] of [[1434,385,34,54],[1545,433,42,57]]){
+      ctx.save();ctx.translate(cx,cy);ctx.rotate(.44);
+      ctx.beginPath();ctx.ellipse(0,0,w*.65,h*.61,0,0,2*Math.PI);ctx.clip();
+      ctx.rotate(-.44);
+      ctx.drawImage(piece,1469-x,356-y,42,70,-34,-35,68,70);
+      if(blink<.9){
+        ctx.rotate(.44);ctx.scale(1,1-blink);ctx.rotate(-.44);
+        ctx.drawImage(piece,cx-x-32,cy-y-34,64,68,-32,-34,64,68);
+      }else{
+        ctx.rotate(.44);ctx.strokeStyle='#35231e';ctx.lineWidth=5;ctx.lineCap='round';
+        ctx.beginPath();ctx.moveTo(-w*.43,0);ctx.quadraticCurveTo(0,9,w*.43,-1);ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  // 绳子在手腕处随袖口抬起，靠近背带的末端保持固定。
+  function drawLead({piece,x,y},lift,sag){
+    const bend=[[675,-lift],[803,-lift],[912,-lift*.56+sag],[983,-lift*.18+sag*.44],[1041,0]];
+    for(let i=1;i<bend.length;i++){
+      const [a,u]=bend[i-1],[b,v]=bend[i],slope=(v-u)/(b-a);
+      ctx.save();ctx.transform(1,slope,0,1,0,u-a*slope);
+      ctx.drawImage(piece,a-x,0,b-a+1,piece.height,a,y,b-a+1,piece.height);ctx.restore();
+    }
+  }
+  let pauseTime=0;
+  function roadside(p){
+    const art=part['1-3'];
+    const foot=range(p,.285,.43),land=range(p,.353,.498);
+    const stop=pulse(p,.294,.45,.58);
+    const cue=pulse(p,.415,.565,.83),look=pulse(p,.526,.69,.963);
+    // 等待翻页时留出观察的停顿。动作各自错开，脚掌不重复踏步。
+    const t=pauseTime;
+    const idle=range(p,.83,1);
+    const breath=idle*Math.sin(t*Math.PI/3.6)**2;
+    const signal=idle*pulse(t,3.36,4.02,5.02);
+    const lean=10*stop-4*cue+4*breath-5*signal;
+    const wrist=cue+.5*signal;
+    const wag=q=>Math.sin(q*2*Math.PI)*Math.sin(q*Math.PI/2)**2;
+    const tail=-.13*land+.16*wag(2*range(p,.377,.83))+
+      idle*(.143*wag(2*range(t,.52,2.41))+.11*wag(2*range(t,4.33,6.38)));
+    const tilt=-.128*look+.047*stop-.038*breath+idle*(.066*pulse(t,1,1.58,2.62)-.11*pulse(t,3.87,4.53,5.92));
+    const blink=pulse(p,.459,.487,.521)+idle*(pulse(t,2.66,2.77,2.92)+pulse(t,5.95,6.07,6.2));
+    ctx.drawImage(art.back,0,0);
+    shade(804,737,111,23,.16+.17*foot);
+    shade(1587-22*land,726,68,21,.13+.19*land);
+    pivotPiece(art.paw,1480,582,.196*land);
+    pivotPiece(art.tail,1084,381,tail);
+    ctx.drawImage(art.dog,0,0);
+    drawLead(art.lead,27*wrist+lean*.62,5*stop+2*breath);
+    ctx.save();ctx.translate(1436,467+7*stop-4*breath-7*look);
+    ctx.rotate(tilt);ctx.translate(-1436,-467);glance(art.head,blink);ctx.restore();
+    pivotPiece(art.shoe,645,738,.178*foot);
+    ctx.save();ctx.transform(1,0,-lean/518,1,lean,0);
+    ctx.drawImage(art.owner,0,0,980,518,0,0,980,518);
+    pivotPiece(art.arm,626,0,.065*wrist,0,-35*wrist-2*breath);
+    ctx.restore();
+    ctx.drawImage(art.owner,0,518,980,300,0,518,980,300);
+    ctx.drawImage(art.leaves,0,0);
+  }
+  function streetHold(p){
+    const art=part['1-3'],mix=range(p,.206,.313);
+    const pull=range(p,.08,.46);
+    const z=1+.065*pulse(p,.01,.182,.29);
+    blend(mix,()=>{
+      ctx.drawImage(panels.get('1-2'),0,0);
+      curiousDog(1-range(p,0,settleSniff));
+    },()=>roadside(p));
+    focusChange(.86*pulse(p,.175,.258,.341));
+    // 小蛤蟆独立保留原有近远景动作，以肚皮为配准点。
+    const nearScale=closeScale/1.6*toadSize.sniff;
+    const scale=between(1.72*z*nearScale,1+.42*(1-pull),mix);
+    ctx.save();ctx.translate(between(833,832,mix),between(907-28*nearScale,949,mix));
+    ctx.scale(scale,scale);
+    if(mix<.5){
+      ctx.scale(1/1.72,1/1.72);ctx.rotate(-.28*mix);
+      ctx.drawImage(sniff.rest,-833,-879);
+    }else{
+      ctx.rotate(.28*(1-mix));ctx.drawImage(art.frog,-832,-949);
+    }
+    ctx.restore();
+  }
+  function streetPlate(key){
+    if(key==='1-3'){roadside(1);return;}
+    const a=part[key];
+    ctx.drawImage(a.back,0,0);
+    if(a.leaves)ctx.drawImage(a.leaves,0,0);
+  }
+  function walking(x,y,z,k,down=1,amount=1){
+    const f=down<1?down*16:16+48*phase(k);
+    shade(x,y,150*z,23*z,.52*amount);
+    poseAt('night-gait',f/80,x,y,z,100-18*down,amount);
+  }
+  // 镜头穿过岸边的长叶。采用池塘原画的前景作遮挡，叶尖先入镜，叶根保持在画幅下方。
+  function reeds(p){
+    if(p<=0||p>=1)return;
+    const leaf=panels.get('pond').find(l=>l.last===19);
+    ctx.save();ctx.translate(2130-4210*p,1995);ctx.rotate(-.19+.24*p);
+    ctx.scale(1.83,1.84);ctx.drawImage(leaf.tile,0,-leaf.tile.height);ctx.restore();
+  }
+  function findWater(p,time,still){
+    const prev='1-3',art=part[prev];
+    const roll=range(p,.073,.307),down=range(p,.315,.422);
+    const track=range(p,.31,.856),mix=range(p,.509,.68);
+    const pace=clamp((p-.41)/.54)*4;
+    const zoom=1+.47*range(p,.07,.49);
+    const pan=544*range(p,.32,.718);
+    const center=832;
+    const pull=range(p,.62,.975);
+    const bankZoom=1+.99*(1-pull);
+    const sx=832,sy=1006;
+    blend(mix,()=>frame(center,1050,zoom,()=>{
+      ctx.translate(-pan/zoom,0);
+      streetPlate(prev);
+    }),
+      ()=>frame(0,790,bankZoom,()=>drawPond(time,still,true)));
+    const streetX=sx-pan+pace*87*zoom;
+    const x=between(streetX,(bank.x-(4-pace)*58)*bankZoom,mix);
+    const y=between(sy+(sy-1050)*(zoom-1)-65*track,790+(bank.y-790)*bankZoom,mix);
+    const z=between(.86*zoom,bankZoom,mix);
+    if(p<.32){
+      const turn=range(p,.256,.318);
+      const change=range(p,.042,.118);
+      if(change<1)alpha(1-range(change,.43,1),()=>frame(center,1050,zoom,()=>ctx.drawImage(art.frog,-pan/zoom,0)));
+      if(change>0){
+        const k=1-roll;
+        shade(x,y,149*z,22*z,.54*change);
+        alpha(range(change,0,.55),()=>drawActor(ctx,x,y-142*z,ink=>{
+          ink.translate(0,142*z);ink.scale(z,z);
+          if(turn<1){
+            ink.save();ink.scale(.625,.625);ink.translate(0,-176);
+            ink.rotate(-.23*range(k,.46,1));shore.drawNight(ink,'street-roll',k,1-turn);ink.restore();
+          }
+          if(turn){ink.translate(0,-100);shore.drawNight(ink,'road-turn',(1-turn)*8/24,turn);}
+        }));
+      }
+    }else{
+      walking(x,y,z,pace,down);
+    }
+    reeds(clamp((p-.443)/.286));
+  }
+  function pondRest(){
+    const last=panels.get('pond').at(-1);
+    ctx.drawImage(last.tile,last.x,last.y);
+  }
+  function onRock(x,y,z,turn){
+    const sit=range(turn,.48,.91);
+    profile(x,y,z,.31*range(turn,0,.7),1-range(sit,.45,1));
+    if(sit>0)alpha(range(sit,0,.51),()=>{
+      ctx.translate(x,y);ctx.scale(z,z);ctx.translate(-seat.x,-seat.y);pondRest();
+    });
+  }
+  function climb(p,time,still){
+    const push=.075*pulse(p,0,.39,1);
+    frame(387,720,1+push,()=>{
+      drawPond(time,still,true);
+      // 到岸、停留和再起步都用 night-gait 第 16 帧，向前走一个步态周期再起身。
+      const d=range(p,.06,.60),rise=range(p,.60,.757);
+      const x=between(bank.x,seat.x,d),y=between(bank.y,seat.y,d);
+      if(p<.757){
+        shade(x,y,150,23,.52);
+        poseAt('night-gait',(16+48*d+16*rise)/80,x,y,1,82+18*rise);
+      }else onRock(x,y,1,range(p,.757,.966));
+    });
+  }
+  const bankToPond=[2280,climb,'它爬上岸边的石头，望向水面。'];
+  const links={
+    '1-2/1-3':[4230,streetHold,'主人牵着小狗，小蛤蟆躺在地上一动不动。'],
+    '1-3/1-4':[4340,findWater,'小蛤蟆翻过身，钻进了草丛。'],
+    '1-4/pond':bankToPond,
+    '2-3/pond':bankToPond,
+  };
+  function linkAt(n){return links[keyAt(n)+"/"+keyAt(n+1)];}
+
   async function preload(streetOnly=false){
     try{
-      await loadStreet();
-      await loadEncounter();
-      if(streetOnly)return;
+      if(!sniffPreview && !palmPreview && !escapePreview)await loadStreet();
+      if(!streetOnly||handPreview){
+        await loadReach();
+        await loadBox();
+      }
+      if(handPreview)return;
+      if(!escapePreview){
+        await loadEncounter();
+        await loadSniff();
+      }
+      const previewPath=escapePreview?['2-1',...escape]:dogRoute;
       for(const [key,[count]] of Object.entries(scenes)){
-        if(key==='death'||key==='1-1')continue;
+        if(streetOnly && !previewPath.includes(key))continue;
+        if(key==='death'||key==='1-1'||key==='1-2'||key==='3-1'||key==='3-2')continue;
+        if(key==='1-3'){
+          await separate('1-3',[['back',1,6],['leaves',7],['dog',8],['owner',9],['frog',10]]);
+          preparePause();
+          continue;
+        }
+        if(shoreScenes.includes(key))continue;
         if(key==='pond'){await loadPond();continue;}
         const dir='第八幕'+key;
         await compose(key,dir+'/未命名作品-',count);
@@ -341,8 +1343,20 @@ const crowd=(()=>{
     }catch(e){if(streetOnly)throw e;error=e.message;console.error(e);}
   }
   // 0 过街结束，1 人群入口，2 走到分岔处，3 起为所选分支的画面。
-  function beginStreet(){position=goal=1;path=['1-1'];}
-  function reset(){position=goal=throwTime=streetTime=stanceTime=0;path=[];}
+  function beginStreet(){
+    position=goal=boxPreview?4:previewStart();
+    path=handPreview?['3-1','3-2']:escapePreview?['2-1',...escape]:[...dogRoute];
+  }
+  function previewStart(){return sniffPreview||palmPreview||escapePreview?3:1;}
+  function reset(){position=goal=throwTime=streetTime=stanceTime=carryTime=0;path=[];}
+  function retryDeath(){
+    // 淡出过半时画面已全黑，此时后退也应立即重选。
+    if(keyAt(Math.round(position))!=='death')return false;
+    path=[...pick(routes.filter(route=>route[0]!==path[0]))];
+    position=goal=2;
+    throwTime=0;
+    return true;
+  }
   function advance(delta){
     const forward=delta>0;
     if(encounterPreview && position===1 && !forward){goal=1;return;}
@@ -350,8 +1364,9 @@ const crowd=(()=>{
       goal=forward?1:0;
     }else if(streetPreview){
       if(position>=2){
-        if(forward)path=['1-1'];
-        goal=forward?3:position>2?2:1;
+        if(forward && !path.length)path=[...dogRoute];
+        goal=forward?Math.min(2+path.length,Math.floor(position)+1)
+                    :Math.max(previewStart(),Math.ceil(position)-1);
       }else goal=forward?2:1;
     }else if(path[0]==='1-1' && position>2 && position<3){
       goal=forward?3:2;
@@ -479,12 +1494,12 @@ const crowd=(()=>{
   }
   const phase=n=>n-Math.floor(n);
   const wave=t=>Math.sin(2*Math.PI*t);
-  function shade(x,y,w,h,opacity){
-    ctx.save();ctx.translate(x,y);ctx.scale(w,h);
-    const g=ctx.createRadialGradient(0,0,0,0,0,1);
+  function shade(x,y,w,h,opacity,ink=ctx){
+    ink.save();ink.translate(x,y);ink.scale(w,h);
+    const g=ink.createRadialGradient(0,0,0,0,0,1);
     g.addColorStop(0,'rgba(24,17,30,'+opacity+')');
     g.addColorStop(1,'rgba(26,19,33,0)');
-    ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+    ink.fillStyle=g;ink.fillRect(-1,-1,2,2);ink.restore();
   }
   const range=(p,a,b)=>smooth((p-a)/(b-a));
   const pulse=(p,a,b,c)=>range(p,a,b)*(1-range(p,b,c));
@@ -646,7 +1661,9 @@ const crowd=(()=>{
       ink.translate(0,-84);shore.drawNight(ink,name,frame);
     });
   }
-  const entrance={x:532,y:780,z:(780-horizon)/400};
+  const entrance={x:532,y:780,z:toadScale};
+  const streetZoom=1.083;
+  const streetScale=y=>entrance.z*(y-horizon)/(entrance.y-horizon);
   // 短跳前后各有独立的支撑帧。滚轮只能停在支撑帧，不能把角色停在半空。
   const stops=[0,.19,.33,.59,.700625,.774375,1];
   function steps(p,a,b,count,from,to,t,still){
@@ -655,7 +1672,7 @@ const crowd=(()=>{
     const ratio=(to[1]-horizon)/(from[1]-horizon);
     const d=(1-Math.pow(ratio,k/count))/(1-ratio);
     const x=from[0]+(to[0]-from[0])*d,y=from[1]+(to[1]-from[1])*d;
-    crawl(x,y,(y-horizon)/400,k,count,u,-.048*Math.sin(Math.PI*d),still?0:.008*wave(.78*t));
+    crawl(x,y,streetScale(y),k,count,u,-.048*Math.sin(Math.PI*d),still?0:.008*wave(.78*t));
   }
   const start=[entrance.x,entrance.y],launch=[729,759],land=[982,727],finish=[1216,690];
   function streetToad(p,t,still){
@@ -673,14 +1690,14 @@ const crowd=(()=>{
       const air=clamp((beat-9)/28);
       const x=launch[0]+(land[0]-launch[0])*air;
       const y=launch[1]+(land[1]-launch[1])*air;
-      toadPose(x,y,(y-horizon)/400,'road-leap',beat/49,4*88*air*(1-air));
+      toadPose(x,y,streetScale(y),'road-leap',beat/49,4*88*air*(1-air));
     }else if(p<=.885){
       steps(p,.59,.885,3,land,finish,t,still);
     }else{
       // 小狗凑近时先缩一下，再抬头。停住后保留呼吸和眨眼。
       const f=still?0:24+28*clamp((p-.885)/.115);
       const blink=still?0:12*range(phase(t/3.64),.74,.84)*range(p,.99,1);
-      toadPose(...finish,(finish[1]-horizon)/400,'street-alert',(f+blink)/64,0,breath);
+      toadPose(...finish,streetScale(finish[1]),'street-alert',(f+blink)/64,0,breath);
     }
   }
   // 从街口掠过的暖光只扫到地面，远近人物保持原画位置。
@@ -698,15 +1715,18 @@ const crowd=(()=>{
   }
   function street(p,t,still){
     ctx.save();
-    const zoom=1+.083*range(p,.08,.98);
+    const zoom=1+(streetZoom-1)*range(p,.08,.98);
     ctx.translate(1030,542);ctx.scale(zoom,zoom);ctx.translate(-1030,-542);
+    streetLayers(p,t,still,true);
+    ctx.restore();
+  }
+  function streetLayers(p,t,still,showToad){
     ctx.drawImage(panels.get('street'),0,0);
     pedestrians(p,still);
     streetLight(t,still);
     streetDog(t,p,still);
-    streetToad(p,t,still);
+    if(showToad)streetToad(p,t,still);
     drawLeg(8,stanceTime,p,still);
-    ctx.restore();
   }
 
   // 街道起点向左延伸一小段无人的墙面和路面，护栏下方的沥青渐变为人行道。
@@ -777,7 +1797,8 @@ const crowd=(()=>{
       ctx.restore();
     }
     const breath=still?0:.011*Math.sin(performance.now()*.0035)*(1-smooth(p*20));
-    crawl(x,y,z,k,count,u,.056*Math.sin(Math.PI*push),breath,push);
+    // 仅调整角色，避免过街尺寸影响护栏和街景的镜头缩放。
+    crawl(x,y,z*between(toadSize.crossing,1,push),k,count,u,.056*Math.sin(Math.PI*push),breath,push);
     // 遮挡时照常推进步态，让鞋子的原画轮廓同时遮住角色和投影。
     if(streetX<2180)drawLeg(8,stanceTime,p-1,still,streetX);
   }
@@ -790,7 +1811,7 @@ const crowd=(()=>{
     const b=clamp((t-.75)/.5);
     const bounce=b+b*b*(1-b);
     const x=1440-380*fall-208*bounce;
-    const y=215+285*fall+118*fall*fall-165*bounce+77*bounce*bounce;
+    const y=215+285*fall+(118+207*(1-crouchScale))*fall*fall-165*bounce+77*bounce*bounce;
     ctx.save();
     ctx.translate(x,y);
     ctx.rotate(-8.6*fall-3.7*bounce);
@@ -800,20 +1821,33 @@ const crowd=(()=>{
   }
   function render(dt,still){
     const moving=position>=1 && position<=2 && goal>=1 && goal<=2;
-    const approaching=path[0]==='1-1' && Math.min(position,goal)>=2 &&
-      Math.max(position,goal)<=3 && (position>2||goal>2);
-    const duration=approaching?CONFIG.encounterMs:position<1 || goal<1?CONFIG.streetPanMs:moving?CONFIG.crowdWalkMs:CONFIG.crowdSlideMs;
+    const atFork=Math.min(position,goal)>=2 && Math.max(position,goal)<=3 && (position>2||goal>2);
+    const approaching=path[0]==='1-1' && atFork;
+    const reaching=path[0]==='3-1' && atFork;
+    const sniffing=path[1]==='1-2' && Math.min(position,goal)>=3 &&
+      Math.max(position,goal)<=4 && (position>3||goal>3);
+    // 无论从街道直接进入救助线，还是从石头分支转入，都使用同一段动作。
+    const fromHand=path.indexOf('3-1')+3;
+    const toBox=fromHand>=3 && keyAt(fromHand+1)==='3-2' &&
+      Math.min(position,goal)>=fromHand && Math.max(position,goal)<=fromHand+1;
+    const edge=linkAt(Math.floor(Math.min(position,goal)));
+    const duration=edge?edge[0]:toBox?CONFIG.palmMs:reaching?CONFIG.reachMs:sniffing?CONFIG.sniffMs:approaching?CONFIG.encounterMs:position<1 || goal<1?CONFIG.streetPanMs:moving?CONFIG.crowdWalkMs:CONFIG.crowdSlideMs;
     const step=still?1:dt*1000/duration;
     // 保留快速滚动的前进请求，等石头弹开后再切幕。回退不受限制。
     const waiting=path[0]==='2-1' && position===3 && goal>3 && !still && throwTime<throwDuration;
     const next=waiting?position:position+Math.sign(goal-position)*Math.min(Math.abs(goal-position),step);
     const required=next>2?keyAt(Math.ceil(next)):'street';
-    if(next>0 && required!=='death' && !panels.has(required)){
+    if(next>0 && required!=='death' && !panels.has(shoreScenes.includes(required)?'pond':required)){
       hint.textContent=error || '正在准备下一幕…';
       return;
     }
     const reachedFork=position<2 && next===2;
     position=next;
+    if(still||path[2]!=='1-3'||position<=4.7||position>=5.68)pauseTime=0;
+    else if(position>=5)pauseTime=(pauseTime+Math.min(.05,dt))%7.2;
+    // 本地直接打开时，若无法拆分图层，就从近景淡入完成后开始嗅闻。
+    const nearDog=path[1]==='1-2' && position>=3+sniffStart() && position<4+settleSniff;
+    sniff.time=!still&&nearDog?(sniff.time+Math.min(dt,.05))%6.8:0;
     if(reachedFork && goal===2 && (!streetPreview||encounterPreview)){
       if(!path.length)path=[...pick(routes)];
       goal=3;
@@ -829,11 +1863,25 @@ const crowd=(()=>{
     }
     const panel=Math.round(position);
     const meeting=path[0]==='1-1' && position>2 && position<=3;
-    const fade=position>2 && !meeting ? Math.abs(position-panel)*2:0;
-    const key=keyAt(panel);
+    const smelling=path[1]==='1-2' && position>3 && position<=4;
+    const hand=path[0]==='3-1' && position>2 && position<=3;
+    const jump=fromHand>=3 && position>fromHand && position<=fromHand+1;
+    const u=position-fromHand;
+    const segment=position%1;
+    const activeLink=segment && linkAt(Math.floor(position));
+    const fade=position>2 && !activeLink && !jump && !hand && !meeting && !smelling ? Math.abs(position-panel)*2:0;
+    const key=jump?(u<.745?'3-1':'3-2'):hand?'3-1':smelling && position>=3.365?'1-2':keyAt(panel);
     if(position<2.5)throwTime=0;
     if(!still && !fade && position<=2)stanceTime+=dt;
-    if(meeting){
+    if(activeLink){
+      activeLink[1](segment,performance.now(),still,dt);
+    }else if(jump){
+      rescueShot(u,dt,still);
+    }else if(hand){
+      drawReach(position-2,still);
+    }else if(smelling){
+      sniffShot(position-3);
+    }else if(meeting){
       meet(position-2);
     }else if(position<1){
       pan(position,dt,still);
@@ -841,11 +1889,16 @@ const crowd=(()=>{
       if(!still && !fade)streetTime+=dt;
       street(clamp(position-1),streetTime,still);
     }
+    else if(key==='3-1')drawReach(1,still);
+    else if(key==='3-2')rescueShot(1,dt,still);
     else if(key==='1-1')meet(1);
+    else if(key==='1-2')sniffShot(1);
     else if(key==='2-1'){
       if(position===3)throwTime=Math.min(throwDuration,throwTime+dt);
       drawThrow(still?throwDuration:throwTime);
     }
+    else if(key==='1-3')streetHold(1);
+    else if(shoreScenes.includes(key))climb(0,performance.now(),still);
     else if(key==='pond')drawPond(performance.now(),still);
     else if(key==='death'){
       ctx.fillStyle='#000';
@@ -856,10 +1909,12 @@ const crowd=(()=>{
       ctx.fillRect(0,0,1920,1080);ctx.restore();
     }
     const end=path.length>0 && position===2+path.length;
+    showThought(end && key==='pond' && goal===position);
     const time=meeting?encounterTime(position-2):0;
-    const act=(meeting?time<.304:panel<3)?'7':key==='pond'?'9':'8';
-    const description=meeting?scenes['1-1'][1]:key==='pond' && path[1]==='pond'
-      ?'小蛤蟆躲开了石头，自己找到了新的池塘':scenes[key]?.[1];
+    const act=(hand?position<2.285:meeting?time<.304:panel<3)?'7':key==='pond'?'9':'8';
+    const description=meeting?scenes['1-1'][1]:key==='pond' && path.includes('2-3')
+      ?'小蛤蟆靠自己找到了新家。':key==='pond' && path.includes('1-4')
+      ?'小蛤蟆在这片池塘安了家。':scenes[key]?.[1];
     const label=act==='7'?'第七幕，小蛤蟆走进人群':(act==='9'?'第九幕，':'第八幕，')+description;
     if(state.textContent!==label){
       state.textContent=label;
@@ -867,14 +1922,22 @@ const crowd=(()=>{
       scene.dataset.stage=act==='7'?'17':meeting?'1-1':key;
       canvas.setAttribute('aria-label',label);
     }
-    hint.previousElementSibling.textContent=meeting?
+    hint.previousElementSibling.textContent=activeLink?activeLink[2]:jump?
+      (u<takeoff?'小蛤蟆朝掌心望了望，蹲低身子。':u<.57?'它纵身一跳，落在了掌心。':u<.83?'那只手轻轻托起了它。':'小蛤蟆在盒子里坐稳了。'):hand?
+      (position<2.285?'小蛤蟆停下脚步，抬起了头。':position<2.66?'有人蹲下来，慢慢伸出一只手。':'手掌在小蛤蟆面前停住了。'):smelling?
+      (position<3.365?'小狗歪了歪头。':position<3.932?'它凑近小蛤蟆，轻轻闻了两下。':'小蛤蟆屏住呼吸，一动也不动。'):meeting?
       (time<walkEnd?'小狗一步步走向小蛤蟆。':time<.41?'小狗低下头，越靠越近。':time<.6?'小蛤蟆吓得缩成一团。':'小蛤蟆翻过身，一动也不动。'):panel>=3?description:position<1?'小蛤蟆沿着护栏，走进了街道。'
-      :position===2?'小蛤蟆停下来，和小狗打了个照面。':position===1?'小蛤蟆从鞋子后面探出头来。':'小蛤蟆小心地从人群中穿过。';
+      :position===2?(streetPreview?'小蛤蟆停下来，和小狗打了个照面。':'小蛤蟆在人群尽头停了下来。'):position===1?'小蛤蟆从鞋子后面探出头来。':'小蛤蟆小心地从人群中穿过。';
     hint.textContent=streetPreview && position===2 && goal===2?'点击前进，看看它会怎么办':end?'点击后退或向上滚动，沿原路返回':streetPreview && position===1?'点击前进，跟随它穿过人群':'向下滚动前进，向上滚动返回';
-    back.disabled=encounterPreview && position===1;forward.disabled=end;
+    if(position===3 && goal===3 && path[1]==='1-2')hint.textContent='点击前进，看看小狗会怎么做';
+    if(position===fromHand && goal===fromHand && fromHand>=3)hint.textContent='点击前进，看看小蛤蟆会怎么做';
+    if(key==='death')hint.textContent='向上滚动或点击后退，换一条路线';
+    if(!streetPreview && position===2 && goal===2)hint.textContent='向下滚动或点击前进，看看接下来会发生什么';
+    back.disabled=encounterPreview && position===previewStart();forward.disabled=end || key==='death';
   }
   async function previewPond(){
     await loadPond();
+    showThought(true);
     scene.dataset.act='9';
     scene.dataset.stage='pond';
     scene.setAttribute('aria-busy','false');
@@ -923,5 +1986,5 @@ const crowd=(()=>{
     if(reduced.matches)drawThrow(throwDuration);
     else replay();
   }
-  return {preload,beginStreet,advance,render,reset,previewThrow,previewPond,get active(){return position>0 || goal>0;}};
+  return {preload,beginStreet,advance,render,reset,retryDeath,previewThrow,previewPond,get active(){return position>0 || goal>0;}};
 })();

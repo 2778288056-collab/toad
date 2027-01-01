@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="300" viewBox="0 0 180 150">
+<defs>
+ <filter id="paper" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+  <feTurbulence type="fractalNoise" baseFrequency=".36" numOctaves="3" seed="12" result="fibers"/>
+  <feColorMatrix in="fibers" type="saturate" values="0"/>
+  <feComponentTransfer><feFuncA type="linear" slope="0" intercept=".36"/></feComponentTransfer>
+  <feComposite in2="SourceGraphic" operator="in"/>
+  <feBlend in2="SourceGraphic" mode="soft-light"/>
+ </filter>
+ <linearGradient id="gold" x2=".24" y2="1"><stop stop-color="#fff5a8"/><stop offset="1" stop-color="#f2a13f"/></linearGradient>
+ <linearGradient id="paperWing" x2=".8" y2=".8"><stop stop-color="#fffde9"/><stop offset="1" stop-color="#9bd6ce"/></linearGradient>
+</defs>
+<g filter="url(#paper)" stroke-linejoin="round" stroke-linecap="round">
+<g transform="rotate(-20 90 75)">
+ <path d="M81 107L73 119L64 120M105 105L108 118L117 120M120 103Q130 113 141 105M126 69Q135 51 149 55M122 69Q121 51 133 45" stroke="#5b3c2c" fill="none" stroke-width="4"/>
+ <path d="M91 80C65 66 76 8 100 12C127 16 111 59 99 81" fill="url(#paperWing)" stroke="#fff8d8" stroke-width="2"/>
+ <path d="M43 84L15 91L43 97" fill="#603d2f"/>
+ <path d="M29 88C38 53 102 51 121 79Q126 109 88 114C59 120 34 107 29 88" fill="url(#gold)"/>
+ <path d="M46 69Q38 87 49 109L62 114Q50 91 61 63ZM76 60Q62 87 79 115L95 112Q77 90 92 62" fill="#65412d"/>
+ <ellipse cx="107" cy="87" rx="24" ry="25" fill="#72432e"/>
+ <path d="M97 68Q113 57 124 76" fill="none" stroke="#b8773b" stroke-width="6"/>
+ <path d="M98 79C67 80 20 48 40 27C57 9 96 47 98 79" fill="url(#paperWing)" stroke="#fffbed" stroke-width="3"/>
+ <path d="M47 36Q59 27 80 55" fill="none" stroke="#fff" stroke-width="3"/>
+ <ellipse cx="132" cy="86" rx="20" ry="21" fill="#e69837"/><ellipse cx="139" cy="82" rx="10" ry="12" fill="#422e27"/>
+ <circle cx="142" cy="77" r="3.6" fill="#fff9d6"/><ellipse cx="130" cy="97" rx="6" ry="3" fill="#d96737"/>
+</g>
+</g></svg>

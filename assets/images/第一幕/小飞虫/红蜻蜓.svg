@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="300" viewBox="0 0 180 150">
+<defs>
+ <filter id="paper" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+  <feTurbulence type="fractalNoise" baseFrequency=".36" numOctaves="3" seed="12" result="fibers"/>
+  <feColorMatrix in="fibers" type="saturate" values="0"/>
+  <feComponentTransfer><feFuncA type="linear" slope="0" intercept=".36"/></feComponentTransfer>
+  <feComposite in2="SourceGraphic" operator="in"/>
+  <feBlend in2="SourceGraphic" mode="soft-light"/>
+ </filter>
+ <linearGradient id="gold" x2=".24" y2="1"><stop stop-color="#fff5a8"/><stop offset="1" stop-color="#f2a13f"/></linearGradient>
+ <linearGradient id="paperWing" x2=".8" y2=".8"><stop stop-color="#fffde9"/><stop offset="1" stop-color="#9bd6ce"/></linearGradient>
+</defs>
+<g filter="url(#paper)" stroke-linejoin="round" stroke-linecap="round">
+<g transform="rotate(-15 90 75)">
+ <path d="M112 70Q128 51 140 57M111 79Q128 96 140 90" fill="none" stroke="#733f33" stroke-width="2.7"/>
+ <g stroke="#fff7db" stroke-width="2" fill="url(#paperWing)" opacity=".94">
+  <path d="M108 74C97 36 50 0 39 15S66 60 108 74"/>
+  <path d="M118 74C131 41 105 3 91 9S90 48 118 74"/>
+  <path d="M108 76C97 114 50 150 39 135S66 90 108 76"/>
+  <path d="M118 76C131 109 105 147 91 141S90 102 118 76"/>
+ </g>
+ <path d="M51 25L102 69M98 20L114 66M51 125L102 81M98 130L114 84" stroke="#71a7a5" stroke-width="1.7" fill="none"/>
+ <path d="M41 20L48 29M97 12L103 18M41 130L48 121M97 138L103 132" stroke="#bf5533" stroke-width="5"/>
+ <path d="M7 75Q22 69 111 68L109 82Q23 81 7 75" fill="#d75230"/>
+ <path d="M19 74L100 71" stroke="#ffa14e" stroke-width="3"/>
+ <path d="M30 73V77M45 73V78M61 72V79M78 71V80M94 70V81" stroke="#973e32" stroke-width="3"/>
+ <ellipse cx="117" cy="75" rx="19" ry="12" fill="#a83c2b"/><ellipse cx="117" cy="72" rx="14" ry="8" fill="#f57b3d"/>
+ <circle cx="142" cy="75" r="13" fill="#ec6339"/>
+ <g fill="#503433"><ellipse cx="144" cy="67" rx="11" ry="9"/><ellipse cx="144" cy="83" rx="11" ry="9"/></g>
+ <path d="M146 64h2M146 80h2" stroke="#ffefd1" stroke-width="4"/>
+</g>
+</g></svg>
