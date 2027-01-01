@@ -11,31 +11,26 @@ const crowd=(()=>{
     '1-3':[10,'主人牵着小狗停在路边。小蛤蟆还在装死。'],
     '1-4':[23,'小蛤蟆翻过身，悄悄爬到了池塘边。'],
     '2-1':[17,'有人向小蛤蟆扔石头'],
-    '2-2':[6,'扔石头的人走了。小蛤蟆活了下来，慢慢抬起头。'],
+    '2-2':[6,'小蛤蟆趴在人群中，慢慢抬起头。'],
     '2-3':[23,'小蛤蟆穿过草丛，终于看见了水面。'],
     '3-1':[5,'有人向小蛤蟆伸出了手'],
     '3-2':[12,'有人把小蛤蟆安置在盒子里'],
     '3-3':[18,'小蛤蟆被送回了水边'],
-    death:[0,'小蛤蟆没能活下来'],
     pond:[24,'小蛤蟆来到了新的池塘']
   };
   const rescue=['3-1','3-2','3-3','pond'];
   const dogRoute=['1-1','1-2','1-3','1-4','pond'];
-  const escape=['2-2','2-3','pond'];
-  const routes=[dogRoute,['2-1'],rescue];
-  const outcomes=[rescue,['death'],escape];
+  const escape=['2-1','2-2','2-3','pond'];
+  const routes=[dogRoute,escape,rescue];
   const shoreScenes=['1-4','2-3'];
-  // 两条路线共用石面上的脚底坐标，终点与第九幕坐姿对齐。
-  const bank={x:354,y:710},seat={x:444,y:699};
   const pick=options=>options[Math.floor(Math.random()*options.length)];
   const panels=new Map();
   // 以站姿或同一动作的图集尺寸换算原画比例。锚点依次取脚底、接触点或盒底。
   const closeScale=toadScale*toadSize.closeZoom;
   const crouchScale=233*closeScale/421;
   const actors={
-    '2-1':[10,1060,874,crouchScale],
     '3-3':[14,874,770,toadScale*266/268],
-    pond:[24,seat.x,seat.y,toadSize.standing/280]
+    pond:[24,444,699,toadSize.standing/280]
   };
   function drawLayer(g,key,i,image,x,y,w,h){
     const actor=actors[key];
@@ -72,11 +67,19 @@ const crowd=(()=>{
     panels.set('pond',layers);
   }
   // 1-4、2-3 和第九幕的前 23 层相同，共用水面与草丛的动画时钟。
+  async function loadArrival(key){
+    const image=new Image();
+    image.src='assets/images/第八幕'+key+'/侧面爬行1.png';
+    try{await image.decode();}catch{throw new Error('第八幕 '+key+' 侧面爬行素材加载失败');}
+    panels.set(key,image);
+  }
   function drawPond(time,still,backgroundOnly=false){
     const t=time/1000;
+    ctx.fillStyle='#20334a';ctx.fillRect(0,0,1920,1080);
     for(const {last,tile,x,y,sway} of panels.get('pond')){
-      if(last===24 && backgroundOnly)continue;
-      if(last===2 && !still){
+      if(last===24 && backgroundOnly){
+        continue;
+      }else if(last===2 && !still){
         const drift=10*Math.sin(.72*t)+3*Math.sin(1.31*t);
         ctx.drawImage(tile,-15+drift,y,1950,tile.height);
       }else if(sway && !still){
@@ -91,36 +94,12 @@ const crowd=(()=>{
       }else ctx.drawImage(tile,x,y);
     }
   }
-  let stone,foreground,throwTime=0;
+  let stone;
   let position=0,goal=0,path=[],error='';
   function surface(){
     const tile=document.createElement('canvas');
     tile.width=1920;tile.height=1080;
     return tile;
-  }
-  async function compose(key,prefix,count){
-    const tile=surface();
-    for(let i=1;i<=count;i++){
-      // 第 13 层是红色轨迹参考图，永远不绘制。
-      if(key==='2-1' && i===13)continue;
-      const image=new Image();
-      image.src='assets/images/'+prefix+i+'.png';
-      try{await image.decode();}
-      catch{throw new Error('素材加载失败：'+prefix+i+'.png');}
-      if(key==='2-1' && i===14){
-        stone=document.createElement('canvas');
-        stone.width=stone.height=144;
-        stone.getContext('2d').drawImage(image,1194,335,144,144,0,0,144,144);
-        foreground=surface();
-        continue;
-      }
-      const out=key==='2-1' && i>14?foreground:tile;
-      const scale=Math.max(1920/image.naturalWidth,1080/image.naturalHeight);
-      const w=image.naturalWidth*scale,h=image.naturalHeight*scale;
-      drawLayer(out.getContext('2d'),key,i,image,(1920-w)/2,(1080-h)/2,w,h);
-      image.src='';
-    }
-    panels.set(key,tile);
   }
   // 第八幕 1-1 的街景、狗和装死姿势独立保留。镜头以角色脚下的点作参照。
   const encounter={};
@@ -1058,7 +1037,7 @@ const crowd=(()=>{
     previousView??=surface();
     previousView.getContext('2d').drawImage(canvas,0,0);
     after();
-    alpha(1-a,()=>ctx.drawImage(previousView,0,0));
+    alpha(1-a,()=>{ctx.resetTransform();ctx.drawImage(previousView,0,0);});
   }
   function poseAt(name,f,x,y,z,base=100,opacity=1,squash=0){
     if(opacity<=0)return;
@@ -1222,11 +1201,9 @@ const crowd=(()=>{
     }
     ctx.restore();
   }
-  function streetPlate(key){
-    if(key==='1-3'){roadside(1);return;}
-    const a=part[key];
-    ctx.drawImage(a.back,0,0);
-    if(a.leaves)ctx.drawImage(a.leaves,0,0);
+  function sideRest(key,x,y,z,opacity=1){
+    const s=z*1254/670;
+    alpha(opacity,()=>{shade(x,y,.59*z,.09*z,.53);ctx.drawImage(panels.get(key),x-s/2,y-s*988/1254,s,s);});
   }
   function walking(x,y,z,k,down=1,amount=1){
     const f=down<1?down*16:16+48*phase(k);
@@ -1240,8 +1217,8 @@ const crowd=(()=>{
     ctx.save();ctx.translate(2130-4210*p,1995);ctx.rotate(-.19+.24*p);
     ctx.scale(1.83,1.84);ctx.drawImage(leaf.tile,0,-leaf.tile.height);ctx.restore();
   }
-  function findWater(p,time,still){
-    const prev='1-3',art=part[prev];
+  function findWater(key,p,time,still){
+    const art=part['1-3'];
     const roll=range(p,.073,.307),down=range(p,.315,.422);
     const track=range(p,.31,.856),mix=range(p,.509,.68);
     const pace=clamp((p-.41)/.54)*4;
@@ -1253,12 +1230,13 @@ const crowd=(()=>{
     const sx=832,sy=1006;
     blend(mix,()=>frame(center,1050,zoom,()=>{
       ctx.translate(-pan/zoom,0);
-      streetPlate(prev);
+      roadside(1);
     }),
       ()=>frame(0,790,bankZoom,()=>drawPond(time,still,true)));
+    const finalPose=range(p,.935,.974);
     const streetX=sx-pan+pace*87*zoom;
-    const x=between(streetX,(bank.x-(4-pace)*58)*bankZoom,mix);
-    const y=between(sy+(sy-1050)*(zoom-1)-65*track,790+(bank.y-790)*bankZoom,mix);
+    const x=between(streetX,(275-(4-pace)*58)*bankZoom,mix);
+    const y=between(sy+(sy-1050)*(zoom-1)-65*track,790-32*bankZoom,mix);
     const z=between(.86*zoom,bankZoom,mix);
     if(p<.32){
       const turn=range(p,.256,.318);
@@ -1277,7 +1255,8 @@ const crowd=(()=>{
         }));
       }
     }else{
-      walking(x,y,z,pace,down);
+      walking(x,y,z,pace,down,1-range(finalPose,.46,1));
+      sideRest(key,x,y,200*z,range(finalPose,0,.55));
     }
     reeds(clamp((p-.443)/.286));
   }
@@ -1289,74 +1268,365 @@ const crowd=(()=>{
     const sit=range(turn,.48,.91);
     profile(x,y,z,.31*range(turn,0,.7),1-range(sit,.45,1));
     if(sit>0)alpha(range(sit,0,.51),()=>{
-      ctx.translate(x,y);ctx.scale(z,z);ctx.translate(-seat.x,-seat.y);pondRest();
+      ctx.translate(x,y);ctx.scale(z,z);ctx.translate(-444,-699);pondRest();
     });
   }
-  function climb(p,time,still){
-    const push=.075*pulse(p,0,.39,1);
-    frame(387,720,1+push,()=>{
+  function climb(key,p,time,still){
+    const escapeRoute=key==='2-3';
+    const push=escapeRoute?(bankScale-1)*(1-range(p,.09,.977)):.075*pulse(p,0,.39,1);
+    frame(escapeRoute?0:387,escapeRoute?790:720,1+push,()=>{
       drawPond(time,still,true);
-      // 到岸、停留和再起步都用 night-gait 第 16 帧，向前走一个步态周期再起身。
-      const d=range(p,.06,.60),rise=range(p,.60,.757);
-      const x=between(bank.x,seat.x,d),y=between(bank.y,seat.y,d);
+      const k=2*clamp((p-.08)/.52),d=k/2;
+      const x=275+169*d,y=758-59*d;
+      if(escapeRoute && p<=.6){
+        walking(x,y,between(bankToadScale,1,range(p,.08,.6)),k);
+        return;
+      }
+      const start=range(p,.025,.077),rise=range(p,.6,.757);
+      if(start<1)sideRest(key,x,y,200,1-range(start,.45,1));
       if(p<.757){
-        shade(x,y,150,23,.52);
-        poseAt('night-gait',(16+48*d+16*rise)/80,x,y,1,82+18*rise);
+        shade(x,y,137,22,.5*start);
+        const f=rise?64+16*rise:16+48*phase(k);
+        poseAt('night-gait',f/80,x,y,1,82+18*rise,range(start,0,.52));
       }else onRock(x,y,1,range(p,.757,.966));
     });
   }
-  const bankToPond=[2280,climb,'它爬上岸边的石头，望向水面。'];
+  // 放归。以透明盒的下沿作轴，先落稳，爪子才迈出盒口。
+  function release(p,dt,still){
+    const a=part['3-3'],mix=range(p,.299,.374),lean=range(p,.04,.415);
+    const lower=1-range(p,.325,.561),yieldBack=range(p,.648,.948);
+    const settle=pulse(p,.528,.568,.645);
+    const zoom=1+.54*(1-range(p,.348,.942));
+    blend(mix,()=>frame(1020,612,1+.22*lean,()=>{
+      ctx.translate(0,63*lean);
+      rescueShot(1,dt,still);
+    }),()=>frame(174,674,zoom,()=>{
+      ctx.drawImage(a.back,0,0);
+      // 盒壁保留原本的透明度。小蛤蟆先在盒内蹲下，跨过下沿后才移到盒前。
+      const k=clamp((p-.531)/.342)*2;
+      const x=736+138*k/2,y=706+64*k/2+4*settle-67*lower;
+      const emerge=range(p,.534,.61),out=range(p,.847,.90);
+      const step=()=>walking(x,y,1.09,k,range(p,.36,.531),1);
+      if(emerge<1)step();
+      ctx.save();ctx.translate(-49*yieldBack,5*settle-67*lower-13*yieldBack);
+      ctx.rotate(-.023*lower);ctx.drawImage(a.carrier,0,0);ctx.restore();
+      if(out<1)alpha((.37+.63*emerge)*(1-range(out,.48,1)),step);
+      alpha(range(out,0,.53),()=>ctx.drawImage(a.frog,0,0));
+      ctx.drawImage(a.front,0,0);
+    }));
+    focusChange(.92*pulse(p,.252,.333,.412));
+  }
+  function leapHome(p,time,still){
+    const a=part['3-3'];
+    const up=range(p,.02,.084),travel=clamp((p-.31)/.27),pull=range(p,.54,.972);
+    const turn=range(p,.719,.939),mix=range(p,.347,.543);
+    const zoom=1+.29*range(p,0,.362);
+    const landZoom=1+1.58*(1-pull);
+    blend(mix,()=>frame(874,770,zoom,()=>{
+      ctx.drawImage(a.back,0,0);ctx.drawImage(a.carrier,-49,-13);ctx.drawImage(a.front,0,0);
+    }),()=>frame(0,699,landZoom,()=>drawPond(time,still,true)));
+    focusChange(.53*pulse(p,.315,.433,.571));
+    if(up<1)alpha(1-range(up,.48,1),()=>frame(874,770,zoom,()=>ctx.drawImage(a.frog,0,0)));
+    const x=between(874,444*landZoom,travel),y=between(770,699,travel);
+    const z=between(1.13*zoom,landZoom,travel);
+    if(p<.719){
+      const f=p<.31?9*range(p,.185,.31):p<.58?9+28*travel:37+12*range(p,.58,.719);
+      const lift=4*travel*(1-travel);
+      shade(x,y,141*z,23*z,.51*up*(1-.81*lift));
+      const rise=range(p,.05,.195);
+      if(rise<1)poseAt('night-gait',(64+16*rise)/80,x,y,z,82+18*rise,range(up,0,.52));
+      else poseAt('road-leap',f/49,x,y-208*lift,z);
+    }else onRock(x,y,z,turn);
+  }
+  // 2-1 的轨迹稿不入画。手、鞋、石头和伏地的小蛤蟆分别保留，石头最后绘制。
+  async function loadThrow(){
+    await separate('2-1',[['back',1,9],['frog',10],['legs',11],['point',12],
+      ['stone',14],['hand',15],['left',16],['right',17]]);
+    const a=part['2-1'];
+    stone=document.createElement('canvas');stone.width=stone.height=144;
+    stone.getContext('2d').drawImage(a.stone,1194,335,144,144,0,0,144,144);
+    delete a.stone;
+    const g=a.back.getContext('2d');g.drawImage(a.legs,0,0);delete a.legs;
+  }
+  // 2-1 左边只指向，右边蓄力、投出、收手。前景鞋遮住原画中未画完的远腿。
+  const releaseAt=.50,impactAt=1.10,throwDuration=2.38;
+  function throwingWrist(t){
+    const pull=pulse(t,0,.245,.60),cast=pulse(t,.255,.615,1.03);
+    const withdraw=range(t,.80,1.68);
+    const x=1790+69*pull-84*cast+226*withdraw;
+    const y=-26-43*pull+11*cast-418*withdraw;
+    const angle=.084*pull-.185*cast+.108*withdraw;
+    const c=Math.cos(angle),s=Math.sin(angle);
+    // 第15层手掌和石心共用腕部坐标。松手后冻结离手位置。
+    return {x,y,angle,sx:x-272*c-179*s,sy:y-272*s+179*c};
+  }
+  function throwPlate(t){
+    const a=part['2-1'],w=throwingWrist(t);
+    ctx.drawImage(a.back,0,0);
+    const point=range(t,1.15,2.00);
+    ctx.drawImage(a.point,-144*point,-24-403*point);
+    ctx.save();ctx.translate(w.x,w.y);ctx.rotate(w.angle);
+    ctx.drawImage(a.hand,-1700,0);ctx.restore();
+    ctx.drawImage(a.left,0,0);
+    ctx.drawImage(a.right,0,0);
+  }
+  const recoilAt=impactAt+.115;
+  const impactRecoil=t=>pulse(t,impactAt,recoilAt,1.72);
+  function throwStone(t){
+    if(t>=1.98)return;
+    const wrist=throwingWrist(Math.min(t,releaseAt));
+    const fall=clamp((t-releaseAt)/(impactAt-releaseAt)),b=clamp((t-recoilAt)/.76);
+    // 背部原画坐标 (1020,670)，石头旋转后的下缘距中心约 68 像素。
+    // 接触后随背部下压，再向左弹开。
+    const press=range(t,impactAt,recoilAt);
+    const x=between(wrist.sx,1060-40*crouchScale,fall)-18*press-367*b;
+    const hitY=874-204*crouchScale*(1-.156*press)-58;
+    const y=between(wrist.sy,hitY,fall)-420*fall*(1-fall)
+      +(1260-hitY)*b-1190*b*(1-b);
+    const floor=874+397*b;
+    shade(x,floor+18,91,18,.46*range(t,.71,impactAt)/(1+Math.max(0,floor-y)*.016));
+    ctx.save();ctx.translate(x,y);ctx.rotate(wrist.angle-3.84*fall-3.85*b);
+    ctx.scale(1+.31*b,1+.31*b);ctx.shadowBlur=10;ctx.shadowOffsetY=6;
+    ctx.shadowColor='rgba(45,23,26,.48)';ctx.drawImage(stone,-72,-72);ctx.restore();
+  }
+  function frightened(t,amount=1){
+    const recoil=impactRecoil(t),shiver=wave(7*t)*pulse(t,.69,1.16,1.95);
+    alpha(amount,()=>{
+      ctx.translate(1060-17*recoil+3*shiver,874);
+      ctx.scale(crouchScale*(1+.043*recoil),crouchScale*(1-.156*recoil));
+      ctx.drawImage(part['2-1'].frog,-1060,-874);
+    });
+  }
+  function drawThrow(t){
+    throwPlate(t);frightened(t);throwStone(t);
+  }
+  function alarm(p,still){
+    const mix=range(p,.374,.461);
+    blend(mix,()=>frame(1700,220,1+.38*range(p,0,.49),()=>street(1,streetTime,still)),
+      ()=>frame(1060,874,1+.23*(1-range(p,.409,.857)),()=>drawThrow(0)));
+    focusChange(.83*pulse(p,.231,.422,.656));
+  }
+  function pavement(){
+    const back=part['2-2'].back;
+    ctx.drawImage(back,0,0);
+    ctx.save();ctx.translate(3834,0);ctx.scale(-1,1);ctx.drawImage(back,0,0);ctx.restore();
+  }
+  // 沿裤缝分开重叠的两条腿。只处理一次，保留原画里的鞋面和袜子。
+  function prepareStance(){
+    const art=part['2-2'];
+    function leg(source,l,r,h,path){
+      const tile=document.createElement('canvas');
+      tile.width=r-l;tile.height=h;
+      const g=tile.getContext('2d');
+      g.translate(-l,0);
+      if(path)g.clip(new Path2D(path));
+      g.drawImage(source,0,0);
+      // 去掉随鞋移动的旧投影，落地阴影单独绘制。
+      g.globalCompositeOperation='destination-in';
+      for(let i=0;i<4;i++)g.drawImage(source,0,0);
+      return {tile,l};
+    }
+    const seam='M553 0 Q572 100 621 273 L646 398 668 463 703 775';
+    art.support=leg(art.far,310,705,750,seam+' H310 V0Z');
+    art.raised=leg(art.far,535,1190,775,seam+' H1190 V0Z');
+    art.near=leg(art.front,0,575,870);
+    art.right=leg(art.front,1140,1555,680);
+    art.edge=leg(art.front,1555,1920,705);
+    delete art.far;delete art.front;
+  }
+  function crowdStance(t,time,still,front){
+    const art=part['2-2'];
+    const sec=still?0:time/1000;
+    const weight=still?0:range(t,2.52,3.39);
+    const rock=(period,offset)=>weight*pulse((sec+offset)%period,0,.43,1.22);
+    function pivot(piece,x,y,angle,cx,w,contact){
+      const {tile,l}=piece;
+      shade(cx,y+6,w,23,.23+.32*contact);
+      ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.translate(-x,-y);
+      // 在画面上边缘外延续裤腿，转动时不露出截断线。
+      ctx.save();
+      if(piece===art.raised)ctx.transform(1,0,.60,1,0,0);
+      ctx.drawImage(tile,0,0,tile.width,10,l,-84,tile.width,85);
+      ctx.restore();
+      if(l===0)ctx.drawImage(tile,0,0,3,tile.height,-39,0,40,tile.height);
+      ctx.drawImage(tile,l,0);ctx.restore();
+    }
+    if(!front){
+      const drop=weight*(1-.38*rock(4.9,.26));
+      pivot(art.support,486,682,-.026*drop,506,160,1);
+      pivot(art.raised,875,729,.32*drop,936,203,drop);
+    }else{
+      const left=rock(5.4,2.25),right=rock(4.3,1.25);
+      pivot(art.near,341,820,.067*left,185,229,1-left);
+      pivot(art.edge,1730,641,0,1850,155,1);
+      pivot(art.right,1230,630,-.083*right,1340,183,1-right);
+    }
+  }
+  // 以脚掌为支点呼吸。眨眼时从同一张原画取皮肤纹理覆盖眼睛。
+  function restingToad(time,still){
+    const sec=time/1000;
+    const breath=still?0:.5-.5*Math.cos(sec*3.1+.28*Math.sin(sec*1.6));
+    const blink=still?0:pulse(sec%4.7,1.58,1.69,1.86);
+    const frog=part['2-2'].frog;
+    ctx.save();
+    ctx.translate(1478,918);
+    ctx.scale(1-.009*breath,1+.026*breath);
+    ctx.translate(-1478,-918);
+    ctx.drawImage(frog,0,0);
+    if(blink>0){
+      ctx.translate(1200,620);
+      ctx.beginPath();
+      ctx.moveTo(326,100);ctx.quadraticCurveTo(343,104,354,85);
+      ctx.bezierCurveTo(374,60,421,74,417,115);
+      ctx.bezierCurveTo(411,165,343,164,342,110);ctx.closePath();
+      ctx.clip();
+      for(const sign of [1,-1]){
+        const lid=112-sign*46*(1-blink);
+        const edge=sign===1?60:156;
+        ctx.save();
+        ctx.beginPath();ctx.moveTo(325,lid);
+        ctx.quadraticCurveTo(372,lid+20*blink,421,lid-6*blink);
+        ctx.lineTo(421,edge);ctx.lineTo(325,edge);ctx.closePath();
+        ctx.clip();
+        ctx.drawImage(frog,1440,751,90,90,325,60,98,96);
+        ctx.strokeStyle='#583017';ctx.lineWidth=4;ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+  // 路面特写与下一段跟拍共享同一个落脚点和倍率。
+  const streetClose={x:850,y:835,zoom:2.24};
+  function afterThrow(p,time,still){
+    const t=p*6.85,fade=range(t,2.0,2.75),walk=range(t,5.30,6.76);
+    const x=1060+418*walk,y=874+44*walk;
+    const push=range(t,1.78,3.98);
+    const zoom=between(1,streetClose.zoom,push);
+    const screenX=between(x,960,push)+(streetClose.x-960)*range(t,4.52,6.76);
+    const screenY=between(y,streetClose.y,push);
+    const people=1-range(push,.23,.90);
+    ctx.save();ctx.translate(screenX,screenY);ctx.scale(zoom,zoom);ctx.translate(-x,-y);
+    blend(fade,()=>throwPlate(Math.min(t,2)),()=>{
+      pavement();
+      alpha(people,()=>crowdStance(t,time,still,false));
+    });
+    // 用四分之三侧的伏姿衔接抬头、转向和第一步，脚底一直贴着地面。
+    const up=range(t,4.61,5.14),change=range(t,4.59,4.73);
+    if(change<1){
+      // 受惊后短促发抖，再逐渐平静，抬头前回到原来的伏姿。
+      const tremor=still?0:wave(6*t)*pulse(t,2.63,2.88,3.38);
+      const breath=still?0:.04*pulse(t,2.76,3.13,3.56)+.055*pulse(t,3.62,4.04,4.56);
+      ctx.save();ctx.translate(x,y);
+      ctx.transform(1-.35*breath,0,.026*tremor,1+breath,0,0);
+      ctx.translate(-x,-y);
+      frightened(t,1-range(change,.25,1));
+      ctx.restore();
+    }
+    if(change){
+      const original=range(t,6.69,6.82),scale=1.50-.12*up+.13*walk;
+      const lower=range(t,5.14,5.30);
+      const f=lower<1?16*lower:16+48*phase(3*walk);
+      const opacity=range(change,0,.64)*(1-range(original,.47,1));
+      shade(x,y,149*scale,21*scale,.51*opacity);
+      if(up<1){
+        poseAt('road-turn',7*(1-range(t,4.78,5.14))/24,x,y,scale,100,opacity,.43*(1-up));
+      }else poseAt('night-gait',f/80,x,y,scale,100-18*lower,opacity);
+      alpha(range(original,0,.54),()=>restingToad(time,still));
+    }
+    throwStone(t);
+    alpha(fade*people,()=>crowdStance(t,time,still,true));
+    ctx.restore();
+  }
+  // 镜头追上小蛤蟆，经近处芦叶转入池岸。前后画面共用同一只爬行角色。
+  // 上岸、停留和起步共用同一个爬行周期的落脚帧。角色缩放以脚底为锚点。
+  const bankScale=1.42,bankToadScale=.72;
+  function escapeBank(time,still){
+    frame(0,790,bankScale,()=>{
+      drawPond(time,still,true);walking(275,758,bankToadScale,0);
+    });
+  }
+  function seekPond(p,time,still){
+    const step=5*range(p,.026,.935),drift=range(p,.085,.648),mix=range(p,.54,.676);
+    const pull=range(p,0,.54);
+    const near=between(streetClose.zoom,1.11,pull);
+    const away=bankScale+.53*(1-range(p,.61,.989));
+    const left=streetClose.x+107*step-(streetClose.x+17)*drift;
+    const top=between(streetClose.y,918,pull);
+    blend(mix,()=>{
+      ctx.save();ctx.translate(left,top);ctx.scale(near,near);
+      ctx.translate(-1478-107*step,-918);pavement();
+      ctx.restore();
+    },()=>frame(0,790,away,()=>drawPond(time,still,true)));
+    const x=between(left,(275-78*(5-step))*away,mix),y=between(top,790-32*away,mix);
+    const size=between(1.51*near,away*bankToadScale,mix);
+    const start=range(p,.013,.052);
+    if(start<1)alpha(1-range(start,.44,1),()=>{
+      ctx.translate(left,top);ctx.scale(near,near);ctx.translate(-1478,-918);
+      restingToad(time,still);
+    });
+    // 在场景画布上放大已合成的步态，避免超过角色缓冲画布的边界。
+    ctx.save();ctx.translate(x,y);ctx.scale(size,size);
+    walking(0,0,1,step,1,range(start,0,.56));
+    ctx.restore();
+    reeds(clamp((p-.427)/.365));
+  }
+  function escapeStory(pos){
+    if(pos<3)return '人群里，有人拿起了一块石头。';
+    if(pos===3)return '一块石头对准了小蛤蟆。';
+    if(pos<3+impactAt/6.85)return '右边的手一扬，石头飞了过来。';
+    if(pos<3.33)return '石头砸在小蛤蟆的背上，又弹了开去。小蛤蟆趴在地上一动不动。';
+    if(pos<3.68)return '小蛤蟆伏在地上，等了一会儿。';
+    if(pos<4)return '小蛤蟆慢慢抬起头，试着爬出人群。';
+    if(pos<4.61)return '小蛤蟆侥幸逃过一劫。它还得继续找家。';
+    if(pos<5)return '穿过草丛，它听见了水声。';
+    if(pos<5.6)return '它爬上岸边的石头，朝水面望去。';
+    return '小蛤蟆找到了新的家。';
+  }
   const links={
+    'street/2-1':[2090,(p,t,s)=>alarm(p,s),'人群里飞来一块石头。'],
+    '2-1/2-2':[6850,afterThrow,'小蛤蟆在人群中试着抬起头。'],
     '1-2/1-3':[4230,streetHold,'主人牵着小狗，小蛤蟆躺在地上一动不动。'],
-    '1-3/1-4':[4340,findWater,'小蛤蟆翻过身，钻进了草丛。'],
-    '1-4/pond':bankToPond,
-    '2-3/pond':bankToPond,
+    '1-3/1-4':[4340,(p,t,s)=>findWater('1-4',p,t,s),'小蛤蟆翻过身，钻进了草丛。'],
+    '2-2/2-3':[4110,seekPond,'小蛤蟆沿着草丛，朝水边爬去。'],
+    '1-4/pond':[2280,(p,t,s)=>climb('1-4',p,t,s),'它爬上岸边的石头，望向水面。'],
+    '2-3/pond':[3120,(p,t,s)=>climb('2-3',p,t,s),'它爬上岸边的石头，望向水面。'],
+    '3-2/3-3':[3750,(p,t,s,dt)=>release(p,dt,s),'盒子轻轻落地，小蛤蟆探出了头。'],
+    '3-3/pond':[2900,leapHome,'小蛤蟆纵身跳上岸边的石头。']
   };
-  function linkAt(n){return links[keyAt(n)+"/"+keyAt(n+1)];}
+  function linkAt(n){
+    return links[(n===2?'street':keyAt(n))+'/'+keyAt(n+1)];
+  }
 
   async function preload(streetOnly=false){
     try{
       if(!sniffPreview && !palmPreview && !escapePreview)await loadStreet();
-      if(!streetOnly||handPreview){
-        await loadReach();
-        await loadBox();
+      const all=!streetOnly;
+      if(all||handPreview){
+        await loadReach();await loadBox();
+        await separate('3-3',[['back',1,12],['carrier',13],['frog',14],['front',15,18]]);
       }
-      if(handPreview)return;
-      if(!escapePreview){
-        await loadEncounter();
-        await loadSniff();
+      if(all||!handPreview&&!escapePreview){
+        await loadEncounter();await loadSniff();
+        await separate('1-3',[['back',1,6],['leaves',7],['dog',8],['owner',9],['frog',10]]);
+        preparePause();
+        await loadArrival('1-4');
       }
-      const previewPath=escapePreview?['2-1',...escape]:dogRoute;
-      for(const [key,[count]] of Object.entries(scenes)){
-        if(streetOnly && !previewPath.includes(key))continue;
-        if(key==='death'||key==='1-1'||key==='1-2'||key==='3-1'||key==='3-2')continue;
-        if(key==='1-3'){
-          await separate('1-3',[['back',1,6],['leaves',7],['dog',8],['owner',9],['frog',10]]);
-          preparePause();
-          continue;
-        }
-        if(shoreScenes.includes(key))continue;
-        if(key==='pond'){await loadPond();continue;}
-        const dir='第八幕'+key;
-        await compose(key,dir+'/未命名作品-',count);
+      if(all||escapePreview){
+        await separate('2-2',[['back',1,2],['far',3],['frog',4],['front',5,6]]);
+        prepareStance();await loadThrow();
       }
+      await loadPond();
     }catch(e){if(streetOnly)throw e;error=e.message;console.error(e);}
   }
   // 0 过街结束，1 人群入口，2 走到分岔处，3 起为所选分支的画面。
   function beginStreet(){
     position=goal=boxPreview?4:previewStart();
-    path=handPreview?['3-1','3-2']:escapePreview?['2-1',...escape]:[...dogRoute];
+    path=handPreview?[...rescue]:escapePreview?[...escape]:[...dogRoute];
   }
   function previewStart(){return sniffPreview||palmPreview||escapePreview?3:1;}
-  function reset(){position=goal=throwTime=streetTime=stanceTime=carryTime=0;path=[];}
-  function retryDeath(){
-    // 淡出过半时画面已全黑，此时后退也应立即重选。
-    if(keyAt(Math.round(position))!=='death')return false;
-    path=[...pick(routes.filter(route=>route[0]!==path[0]))];
-    position=goal=2;
-    throwTime=0;
-    return true;
-  }
+  function reset(){position=goal=streetTime=stanceTime=carryTime=0;path=[];}
+  // 供旧版 app.js 的返回操作调用。三条路线都能抵达池塘。
+  function retryDeath(){return false;}
   function advance(delta){
     const forward=delta>0;
     if(encounterPreview && position===1 && !forward){goal=1;return;}
@@ -1803,22 +2073,6 @@ const crowd=(()=>{
     if(streetX<2180)drawLeg(8,stanceTime,p-1,still,streetX);
   }
   function keyAt(n){return path[n-3];}
-  const throwDuration=1.25;
-  function drawThrow(t){
-    ctx.drawImage(panels.get('2-1'),0,0);
-    // 从右手抛下，石头下缘碰到背部后向左上方反弹。
-    const fall=Math.min(1,t/.75);
-    const b=clamp((t-.75)/.5);
-    const bounce=b+b*b*(1-b);
-    const x=1440-380*fall-208*bounce;
-    const y=215+285*fall+(118+207*(1-crouchScale))*fall*fall-165*bounce+77*bounce*bounce;
-    ctx.save();
-    ctx.translate(x,y);
-    ctx.rotate(-8.6*fall-3.7*bounce);
-    ctx.drawImage(stone,-72,-72);
-    ctx.restore();
-    ctx.drawImage(foreground,0,0);
-  }
   function render(dt,still){
     const moving=position>=1 && position<=2 && goal>=1 && goal<=2;
     const atFork=Math.min(position,goal)>=2 && Math.max(position,goal)<=3 && (position>2||goal>2);
@@ -1826,18 +2080,18 @@ const crowd=(()=>{
     const reaching=path[0]==='3-1' && atFork;
     const sniffing=path[1]==='1-2' && Math.min(position,goal)>=3 &&
       Math.max(position,goal)<=4 && (position>3||goal>3);
-    // 无论从街道直接进入救助线，还是从石头分支转入，都使用同一段动作。
+    // 救助线从伸手到托盒。
     const fromHand=path.indexOf('3-1')+3;
     const toBox=fromHand>=3 && keyAt(fromHand+1)==='3-2' &&
       Math.min(position,goal)>=fromHand && Math.max(position,goal)<=fromHand+1;
     const edge=linkAt(Math.floor(Math.min(position,goal)));
     const duration=edge?edge[0]:toBox?CONFIG.palmMs:reaching?CONFIG.reachMs:sniffing?CONFIG.sniffMs:approaching?CONFIG.encounterMs:position<1 || goal<1?CONFIG.streetPanMs:moving?CONFIG.crowdWalkMs:CONFIG.crowdSlideMs;
     const step=still?1:dt*1000/duration;
-    // 保留快速滚动的前进请求，等石头弹开后再切幕。回退不受限制。
-    const waiting=path[0]==='2-1' && position===3 && goal>3 && !still && throwTime<throwDuration;
-    const next=waiting?position:position+Math.sign(goal-position)*Math.min(Math.abs(goal-position),step);
-    const required=next>2?keyAt(Math.ceil(next)):'street';
-    if(next>0 && required!=='death' && !panels.has(shoreScenes.includes(required)?'pond':required)){
+    const next=Math.abs(goal-position)<=step+1e-9?goal:position+Math.sign(goal-position)*step;
+    const nextKey=next>2?keyAt(Math.ceil(next)):'street';
+    const required=nextKey==='2-3'?'pond':nextKey;
+    if(next>0 && (!panels.has(required) ||
+        (shoreScenes.includes(required) && !panels.has('pond')))){
       hint.textContent=error || '正在准备下一幕…';
       return;
     }
@@ -1852,10 +2106,6 @@ const crowd=(()=>{
       if(!path.length)path=[...pick(routes)];
       goal=3;
     }
-    // 到达扔石头画面时只抽一次，回退时沿用本次路径。
-    if(position===3 && path[0]==='2-1' && path.length===1){
-      path.push(...pick(outcomes));
-    }
     if(position===0){
       stanceTime=streetTime=0;stage=0;scene.dataset.act='';
       crossing.paint(ctx,1,dt,still,CONFIG,performance.now());
@@ -1869,10 +2119,8 @@ const crowd=(()=>{
     const u=position-fromHand;
     const segment=position%1;
     const activeLink=segment && linkAt(Math.floor(position));
-    const fade=position>2 && !activeLink && !jump && !hand && !meeting && !smelling ? Math.abs(position-panel)*2:0;
     const key=jump?(u<.745?'3-1':'3-2'):hand?'3-1':smelling && position>=3.365?'1-2':keyAt(panel);
-    if(position<2.5)throwTime=0;
-    if(!still && !fade && position<=2)stanceTime+=dt;
+    if(!still && position<=2)stanceTime+=dt;
     if(activeLink){
       activeLink[1](segment,performance.now(),still,dt);
     }else if(jump){
@@ -1886,28 +2134,23 @@ const crowd=(()=>{
     }else if(position<1){
       pan(position,dt,still);
     }else if(panel<=2){
-      if(!still && !fade)streetTime+=dt;
+      if(!still)streetTime+=dt;
       street(clamp(position-1),streetTime,still);
     }
     else if(key==='3-1')drawReach(1,still);
     else if(key==='3-2')rescueShot(1,dt,still);
     else if(key==='1-1')meet(1);
     else if(key==='1-2')sniffShot(1);
-    else if(key==='2-1'){
-      if(position===3)throwTime=Math.min(throwDuration,throwTime+dt);
-      drawThrow(still?throwDuration:throwTime);
-    }
+    else if(key==='2-1')drawThrow(0);
     else if(key==='1-3')streetHold(1);
-    else if(shoreScenes.includes(key))climb(0,performance.now(),still);
-    else if(key==='pond')drawPond(performance.now(),still);
-    else if(key==='death'){
-      ctx.fillStyle='#000';
-      ctx.fillRect(0,0,1920,1080);
-    }else ctx.drawImage(panels.get(key),0,0);
-    if(fade){
-      ctx.save();ctx.globalAlpha=smooth(fade);ctx.fillStyle=path[1]==='death' && position>3?'#000':'#10192d';
-      ctx.fillRect(0,0,1920,1080);ctx.restore();
+    else if(key==='2-2')afterThrow(1,performance.now(),still);
+    else if(key==='2-3')escapeBank(performance.now(),still);
+    else if(key==='3-3')release(1,0,still);
+    else if(shoreScenes.includes(key)){
+      drawPond(performance.now(),still,true);sideRest(key,275,758,200);
     }
+    else if(key==='pond')drawPond(performance.now(),still);
+    else ctx.drawImage(panels.get(key),0,0);
     const end=path.length>0 && position===2+path.length;
     showThought(end && key==='pond' && goal===position);
     const time=meeting?encounterTime(position-2):0;
@@ -1922,18 +2165,20 @@ const crowd=(()=>{
       scene.dataset.stage=act==='7'?'17':meeting?'1-1':key;
       canvas.setAttribute('aria-label',label);
     }
-    hint.previousElementSibling.textContent=activeLink?activeLink[2]:jump?
+    const storyLine=path[0]==='2-1'&&position>2?escapeStory(position):activeLink?activeLink[2]:jump?
       (u<takeoff?'小蛤蟆朝掌心望了望，蹲低身子。':u<.57?'它纵身一跳，落在了掌心。':u<.83?'那只手轻轻托起了它。':'小蛤蟆在盒子里坐稳了。'):hand?
       (position<2.285?'小蛤蟆停下脚步，抬起了头。':position<2.66?'有人蹲下来，慢慢伸出一只手。':'手掌在小蛤蟆面前停住了。'):smelling?
       (position<3.365?'小狗歪了歪头。':position<3.932?'它凑近小蛤蟆，轻轻闻了两下。':'小蛤蟆屏住呼吸，一动也不动。'):meeting?
       (time<walkEnd?'小狗一步步走向小蛤蟆。':time<.41?'小狗低下头，越靠越近。':time<.6?'小蛤蟆吓得缩成一团。':'小蛤蟆翻过身，一动也不动。'):panel>=3?description:position<1?'小蛤蟆沿着护栏，走进了街道。'
       :position===2?(streetPreview?'小蛤蟆停下来，和小狗打了个照面。':'小蛤蟆在人群尽头停了下来。'):position===1?'小蛤蟆从鞋子后面探出头来。':'小蛤蟆小心地从人群中穿过。';
-    hint.textContent=streetPreview && position===2 && goal===2?'点击前进，看看它会怎么办':end?'点击后退或向上滚动，沿原路返回':streetPreview && position===1?'点击前进，跟随它穿过人群':'向下滚动前进，向上滚动返回';
-    if(position===3 && goal===3 && path[1]==='1-2')hint.textContent='点击前进，看看小狗会怎么做';
-    if(position===fromHand && goal===fromHand && fromHand>=3)hint.textContent='点击前进，看看小蛤蟆会怎么做';
-    if(key==='death')hint.textContent='向上滚动或点击后退，换一条路线';
-    if(!streetPreview && position===2 && goal===2)hint.textContent='向下滚动或点击前进，看看接下来会发生什么';
-    back.disabled=encounterPreview && position===previewStart();forward.disabled=end || key==='death';
+    if(hint.previousElementSibling.textContent!==storyLine)hint.previousElementSibling.textContent=storyLine;
+    let action=streetPreview && position===2 && goal===2?'点击前进，看看它会怎么办':end?'点击后退或向上滚动，沿原路返回':streetPreview && position===1?'点击前进，跟随它穿过人群':'向下滚动前进，向上滚动返回';
+    if(position===3 && goal===3 && path[1]==='1-2')action='点击前进，看看小狗会怎么做';
+    if(position===fromHand && goal===fromHand && fromHand>=3)action='点击前进，看看小蛤蟆会怎么做';
+    if(position===3 && path[0]==='2-1')action='点击前进，看看小蛤蟆能否逃脱';
+    if(!streetPreview && position===2 && goal===2)action='向下滚动或点击前进，看看接下来会发生什么';
+    if(hint.textContent!==action)hint.textContent=action;
+    back.disabled=encounterPreview && position===previewStart();forward.disabled=end;
   }
   async function previewPond(){
     await loadPond();
@@ -1958,13 +2203,13 @@ const crowd=(()=>{
     requestAnimationFrame(paint);
   }
   async function previewThrow(){
-    await compose('2-1','第八幕2-1/未命名作品-',scenes['2-1'][0]);
+    await loadThrow();
     let frame;
     function replay(){
       cancelAnimationFrame(frame);
       const start=performance.now();
       function paint(now){
-        const t=Math.min(throwDuration,Math.max(0,(now-start)/1000));
+        const t=Math.min(throwDuration,Math.max(0,(now-start)/1000-.7));
         drawThrow(t);
         if(t<throwDuration)frame=requestAnimationFrame(paint);
       }
@@ -1983,7 +2228,7 @@ const crowd=(()=>{
     forward.textContent='重播';
     forward.setAttribute('aria-label',forward.textContent);
     forward.onclick=canvas.onclick=replay;
-    if(reduced.matches)drawThrow(throwDuration);
+    if(reduced.matches)drawThrow(0);
     else replay();
   }
   return {preload,beginStreet,advance,render,reset,retryDeath,previewThrow,previewPond,get active(){return position>0 || goal>0;}};

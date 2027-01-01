@@ -748,14 +748,10 @@ const encounterPreview=previewScene==='7-8'||sniffPreview||escapePreview||handPr
 const streetPreview=encounterPreview||['6-7','7'].includes(previewScene);
 async function previewRoad(){
  const fifth=crossPreview||streetPreview||previewScene==='5',journey=previewScene==='3-5'||fifth;
- if(palmPreview){
-  await Promise.all([shore.loadPoses(['road-leap','road-turn']),crowd.preload(true)]);
- }else if(sniffPreview){
-  await Promise.all([shore.loadPoses(['night-gait','road-turn','street-roll']),crowd.preload(true)]);
- }else if(escapePreview){
-  await Promise.all([shore.loadPoses(['night-gait','road-turn']),crowd.preload(true)]);
- }else if(encounterPreview){
-  await Promise.all([shore.loadPoses(['night-gait','road-leap','road-turn','street-alert',...(handPreview?[]:['street-roll'])]),crowd.preload(true)]);
+ if(encounterPreview){
+  const names=['night-gait','road-turn','road-leap','street-alert'];
+  if(!handPreview&&!escapePreview)names.push('street-roll');
+  await Promise.all([shore.loadPoses(names),crowd.preload(true)]);
  }else await Promise.all([shore.loadPoses(['road-leap','road-turn',...(fifth?[]:['side-hunt']),...(journey?night.atlases:[]),...(streetPreview?['street-alert','street-roll']:[])]),
   fifth?null:feeding.load(),journey?night.load():null,(crossPreview||streetPreview)?crossing.load():null,streetPreview?crowd.preload(true):null]);
  progress=target=previewScene==='6'?CONFIG.nightEnd:fifth?CONFIG.nightStart:journey?CONFIG.thirdStart:CONFIG.feedingEnd;
